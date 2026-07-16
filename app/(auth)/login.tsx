@@ -1,0 +1,226 @@
+import React, { useState } from 'react';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  Image,
+  TouchableOpacity,
+  ActivityIndicator,
+  KeyboardAvoidingView,
+  Platform,
+  Keyboard,
+  TouchableWithoutFeedback,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { useTranslation } from 'react-i18next';
+import { useForm, Controller } from 'react-hook-form';
+import { zodResolver } from '@hookform/resolvers/zod';
+import * as z from 'zod';
+import Toast from 'react-native-toast-message';
+import { Ionicons } from '@expo/vector-icons';
+
+import BaseInput from '../../components/ui/BaseInput';
+import BaseButton from '../../components/ui/BaseButton';
+import BaseText from '../../components/ui/BaseText';
+import { useAuth } from '../../hooks/useAuth';
+import { useTheme } from '../../hooks/useTheme';
+
+const loginSchema = z.object({
+  username: z.string().min(4, 'Tên đăng nhập hoặc Email tối thiểu phải từ 4 ký tự'),
+  password: z.string().min(6, 'Mật khẩu phải từ 6 ký tự trở lên'),
+});
+
+type LoginFormData = z.infer<typeof loginSchema>;
+
+export default function LoginScreen() {
+  const { t } = useTranslation();
+  const router = useRouter();
+  const { login, isLoading } = useAuth();
+  const { colors } = useTheme();
+  const [showPassword, setShowPassword] = useState(false);
+
+  const { control, handleSubmit, formState: { errors } } = useForm<LoginFormData>({
+    resolver: zodResolver(loginSchema),
+    defaultValues: {
+      username: '',
+      password: '',
+    },
+  });
+
+  const onSubmit = async (data: LoginFormData) => {
+    try {
+      await login(data.username, data.password);
+      Toast.show({
+        type: 'success',
+        text1: t('auth.login_success', 'Đăng nhập thành công'),
+      });
+      router.replace('/(tabs)/home');
+    } catch (err: any) {
+      Toast.show({
+        type: 'error',
+        text1: t('auth.login_failed', 'Đăng nhập thất bại'),
+        text2: err.message || t('auth.invalid_credentials', 'Sai tài khoản hoặc mật khẩu'),
+      });
+    }
+  };
+
+  return (
+    <KeyboardAvoidingView
+      behavior={Platform.OS === 'ios' ? 'padding' : 'height'}
+      style={[styles.container, { backgroundColor: colors.background }]}
+    >
+      <ScrollView
+        contentContainerStyle={styles.scrollContainer}
+        keyboardShouldPersistTaps="handled"
+      >
+        <TouchableWithoutFeedback onPress={Keyboard.dismiss}>
+          <View style={styles.innerContainer}>
+            {/* Header section with Logo and system title */}
+            <View style={styles.header}>
+              <Image
+                source={require('../../assets/icons/logo.png')}
+                style={styles.logo}
+                resizeMode="contain"
+              />
+              <BaseText variant="h1" align="center" style={[styles.title, { color: colors.primary }]}>
+                DMS + WMS
+              </BaseText>
+              <BaseText variant="body" align="center" style={styles.subtitle}>
+                Đăng nhập hệ thống
+              </BaseText>
+            </View>
+
+            {/* Form Fields container */}
+            <View style={styles.form}>
+              {/* Username or Email field */}
+              <Controller
+                control={control}
+                name="username"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <BaseInput
+                    placeholder="Tên đăng nhập / Email"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.username?.message}
+                    leftIconName="person-outline"
+                    autoCapitalize="none"
+                  />
+                )}
+              />
+
+              {/* Password field */}
+              <Controller
+                control={control}
+                name="password"
+                render={({ field: { onChange, onBlur, value } }) => (
+                  <BaseInput
+                    placeholder="Mật khẩu"
+                    value={value}
+                    onChangeText={onChange}
+                    onBlur={onBlur}
+                    error={errors.password?.message}
+                    leftIconName="lock-closed-outline"
+                    secureTextEntry={!showPassword}
+                    autoCapitalize="none"
+                    rightIcon={
+                      <TouchableOpacity onPress={() => setShowPassword(!showPassword)}>
+                        <Ionicons
+                          name={showPassword ? 'eye-off-outline' : 'eye-outline'}
+                          size={20}
+                          color={colors.textSecondary}
+                        />
+                      </TouchableOpacity>
+                    }
+                  />
+                )}
+              />
+
+              {/* Forgot password option */}
+              <TouchableOpacity style={styles.forgotPasswordContainer}>
+                <BaseText variant="caption" style={[styles.forgotPasswordText, { color: colors.textSecondary }]}>
+                  Quên mật khẩu?
+                </BaseText>
+              </TouchableOpacity>
+
+              {/* Login Button */}
+              <View style={styles.buttonContainer}>
+                {isLoading ? (
+                  <View style={[styles.loadingWrapper, { backgroundColor: colors.primary, borderRadius: 12 }]}>
+                    <ActivityIndicator color="#FFFFFF" size="small" />
+                  </View>
+                ) : (
+                  <BaseButton
+                    title="ĐĂNG NHẬP"
+                    onPress={handleSubmit(onSubmit)}
+                    type="contained"
+                    style={[styles.loginBtn, { backgroundColor: colors.primary, borderRadius: 12 }]}
+                  />
+                )}
+              </View>
+            </View>
+          </View>
+        </TouchableWithoutFeedback>
+      </ScrollView>
+    </KeyboardAvoidingView>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  scrollContainer: {
+    flexGrow: 1,
+    justifyContent: 'center',
+  },
+  innerContainer: {
+    flex: 1,
+    justifyContent: 'center',
+    alignItems: 'center',
+    paddingHorizontal: 28,
+    paddingVertical: 40,
+  },
+  header: {
+    alignItems: 'center',
+    marginBottom: 36,
+  },
+  logo: {
+    width: 90,
+    height: 90,
+    marginBottom: 16,
+  },
+  title: {
+    fontSize: 28,
+    fontWeight: '800',
+    letterSpacing: 0.5,
+  },
+  subtitle: {
+    fontSize: 15,
+    marginTop: 4,
+    color: '#666',
+  },
+  form: {
+    width: '100%',
+  },
+  forgotPasswordContainer: {
+    alignSelf: 'flex-end',
+    marginTop: 2,
+    marginBottom: 24,
+  },
+  forgotPasswordText: {
+    fontWeight: '500',
+  },
+  buttonContainer: {
+    width: '100%',
+  },
+  loginBtn: {
+    height: 52,
+    justifyContent: 'center',
+  },
+  loadingWrapper: {
+    height: 52,
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+});
