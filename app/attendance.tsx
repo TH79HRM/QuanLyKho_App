@@ -42,8 +42,8 @@ try { Location = require('expo-location'); } catch { /* no native yet */ }
 
 const STATUS_META: Record<string, { label: string; color: string; bg: string; dot: string }> = {
   DU_CONG: { label: 'Có mặt', color: '#198754', bg: '#d1e7dd', dot: '#198754' },
-  DI_TRE: { label: 'Đi trễ', color: '#fd7e14', bg: '#fff3cd', dot: '#fd7e14' },
-  VE_SOM: { label: 'Về sớm', color: '#fd7e14', bg: '#fff3cd', dot: '#fd7e14' },
+  DI_TRE: { label: 'Đi trễ', color: '#fd7e14', bg: '#fff3cd', dot: '#198754' },
+  VE_SOM: { label: 'Về sớm', color: '#fd7e14', bg: '#fff3cd', dot: '#198754' },
   NGHI_PHEP: { label: 'Nghỉ phép', color: '#0d6efd', bg: '#cfe2ff', dot: '#0d6efd' },
   VANG_KHONG_PHEP: { label: 'Vắng', color: '#dc3545', bg: '#f8d7da', dot: '#dc3545' },
 };
@@ -215,6 +215,25 @@ export default function AttendanceScreen() {
     };
   });
 
+  // 2. Automatically mark past weekdays without logs as Absent (Red dot)
+  const isPastMonth = (calYear < today.getFullYear()) || (calYear === today.getFullYear() && calMonth < today.getMonth());
+  const isCurrentMonth = (calYear === today.getFullYear() && calMonth === today.getMonth());
+
+  if (isPastMonth || isCurrentMonth) {
+    const daysInMonth = new Date(calYear, calMonth + 1, 0).getDate();
+    const endDay = isCurrentMonth ? today.getDate() : daysInMonth;
+
+    for (let d = 1; d <= endDay; d++) {
+      const dateKey = `${yyyymm}-${pad2(d)}`;
+      if (!markedDates[dateKey]) {
+        markedDates[dateKey] = {
+          marked: true,
+          dotColor: '#dc3545', // Red dot for Vắng
+        };
+      }
+    }
+  }
+
   // 2. Mark Today (soft green)
   const todayKey = `${today.getFullYear()}-${pad2(today.getMonth() + 1)}-${pad2(today.getDate())}`;
   if (calYear === today.getFullYear() && calMonth === today.getMonth()) {
@@ -248,7 +267,7 @@ export default function AttendanceScreen() {
           </TouchableOpacity>
           <BaseText style={S.navTitle}>Chấm công</BaseText>
           <TouchableOpacity onPress={onRefresh} style={S.navBtn}>
-            <Ionicons name="list-outline" size={24} color="#ffffff" />
+            <Ionicons name="refresh-outline" size={24} color="#ffffff" />
           </TouchableOpacity>
         </View>
       </View>
@@ -371,6 +390,16 @@ export default function AttendanceScreen() {
                 textDayFontSize: 12.5,
                 textMonthFontSize: 13.5,
                 textDayHeaderFontSize: 11,
+                // Make calendar dots larger and clearer
+                // @ts-ignore
+                'stylesheet.day.basic': {
+                  dot: {
+                    width: 7,
+                    height: 7,
+                    borderRadius: 3.5,
+                    marginTop: 2,
+                  }
+                }
               }}
             />
 
@@ -431,22 +460,20 @@ export default function AttendanceScreen() {
                       </View>
                     );
                   } else {
-                    const dayOfWeek = new Date(calYear, calMonth, selectedDay).getDay();
-                    const isWeekend = dayOfWeek === 0 || dayOfWeek === 6;
                     return (
                       <View style={S.detailContent}>
                         <View style={S.detailRow}>
                           <BaseText style={S.detailLabel}>Trạng thái:</BaseText>
-                          <View style={[S.detailBadge, { backgroundColor: isWeekend ? '#f1f3f5' : '#f8d7da' }]}>
-                            <BaseText style={[S.detailBadgeText, { color: isWeekend ? '#6c757d' : '#dc3545' }]}>
-                              {isWeekend ? 'Ngày nghỉ' : 'Vắng mặt'}
+                          <View style={[S.detailBadge, { backgroundColor: '#f8d7da' }]}>
+                            <BaseText style={[S.detailBadgeText, { color: '#dc3545' }]}>
+                              Vắng mặt
                             </BaseText>
                           </View>
                         </View>
                         <View style={S.detailRow}>
                           <BaseText style={S.detailLabel}>Lý do:</BaseText>
                           <BaseText style={S.detailValueText}>
-                            {isWeekend ? 'Nghỉ cuối tuần (Thứ bảy/Chủ nhật)' : 'Không có ghi nhận chấm công (Tự động tính vắng)'}
+                            Không có ghi nhận chấm công (Tự động tính vắng)
                           </BaseText>
                         </View>
                       </View>
@@ -755,9 +782,9 @@ const S = StyleSheet.create({
     gap: 5,
   },
   legendDot: {
-    width: 6,
-    height: 6,
-    borderRadius: 3,
+    width: 8,
+    height: 8,
+    borderRadius: 4,
   },
   legendText: {
     fontSize: 10,
