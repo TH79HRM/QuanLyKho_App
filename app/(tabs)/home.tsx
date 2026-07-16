@@ -1170,7 +1170,7 @@ export default function HomeScreen() {
                 <BaseText variant="caption" color="textSecondary" style={{ flex: 1.3, fontSize: 10.5 }} numberOfLines={2}>
                   {prod.category}
                 </BaseText>
-                <View style={{ flex: 1.5, alignItems: 'end' }}>
+                <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
                   <BaseText variant="caption" style={{ fontWeight: '800', color: colors.primary, fontSize: 11.5, textAlign: 'right' }}>
                     {formatCurrency(prod.revenue)}
                   </BaseText>
@@ -1644,38 +1644,7 @@ const styles = StyleSheet.create({
     borderWidth: 0.5,
     borderColor: '#F3F4F6',
   },
-  tableHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    marginBottom: 4,
-  },
-  tableHeaderCell: {
-    color: '#475569',
-    fontSize: 10.5,
-  },
-  tableBodyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  orderLinkText: {
-    color: '#0284C7',
-    fontSize: 11.5,
-  },
-  statusBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 3,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailModalContainer: {
-    flex: 1,
-  },
+
   detailLoader: {
     flex: 1,
     alignItems: 'center',

@@ -738,7 +738,7 @@ const styles = StyleSheet.create({
   },
   gridCardValue: {
     fontSize: 14.5,
-    fontWeight: '955',
+    fontWeight: '900',
     color: '#1E293B',
   },
   transactionHeaderRow: {

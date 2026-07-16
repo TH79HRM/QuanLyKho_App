@@ -55,22 +55,11 @@ export default function TabLayout() {
   }, [moreVisible]);
 
   const closeDrawer = (callback?: () => void) => {
-    Animated.parallel([
-      Animated.timing(slideAnim, {
-        toValue: SCREEN_WIDTH,
-        duration: 250,
-        easing: Easing.in(Easing.ease),
-        useNativeDriver: true,
-      }),
-      Animated.timing(fadeAnim, {
-        toValue: 0,
-        duration: 250,
-        useNativeDriver: true,
-      }),
-    ]).start(() => {
-      setMoreVisible(false);
-      if (callback) callback();
-    });
+    setMoreVisible(false);
+    // Reset animation values to their default states
+    slideAnim.setValue(SCREEN_WIDTH);
+    fadeAnim.setValue(0);
+    if (callback) callback();
   };
 
   const handleLogout = async () => {
@@ -293,34 +282,21 @@ export default function TabLayout() {
             <ScrollView contentContainerStyle={styles.drawerScroll} showsVerticalScrollIndicator={false}>
               {/* KHO VẬN (WMS) */}
               {renderSectionHeader('KHO VẬN (WMS)')}
-              {renderItemRow('grid-outline', 'Tổng quan kho', () => handleFeaturePress('Tổng quan kho'))}
               {renderItemRow('cube-outline', 'Sản phẩm & SKU', () => navigateTo('/inventory'))}
-              {renderItemRow('business-outline', 'Kho & Chi nhánh', () => handleFeaturePress('Kho & Chi nhánh'))}
-              {renderItemRow('download-outline', 'Phiếu nhập kho', () => handleFeaturePress('Phiếu nhập kho'))}
-              {renderItemRow('upload-outline', 'Phiếu xuất kho', () => handleFeaturePress('Phiếu xuất kho'))}
-              {renderItemRow('swap-horizontal-outline', 'Chuyển kho', () => handleFeaturePress('Chuyển kho'))}
-              {renderItemRow('clipboard-outline', 'Kiểm kê', () => handleFeaturePress('Kiểm kê'))}
-              {renderItemRow('barcode-outline', 'Batch & HSD', () => handleFeaturePress('Batch & HSD'))}
-              {renderItemRow('eye-outline', 'Giám sát hoạt động Sales', () => handleFeaturePress('Giám sát hoạt động Sales'))}
-              {renderItemRow('gift-outline', 'Xuất mẫu', () => handleFeaturePress('Xuất mẫu'))}
 
               {/* KINH DOANH */}
               {renderSectionHeader('KINH DOANH')}
-              {renderItemRow('people-outline', 'Khách hàng CRM', () => switchTab('customers'))}
+              {renderItemRow('ribbon-outline', 'KPI Sale', () => switchTab('customers'))}
               {renderItemRow('receipt-outline', 'Đơn hàng', () => switchTab('orders'))}
-              {renderItemRow('wallet-outline', 'Công nợ & Kế toán', () => handleFeaturePress('Công nợ & Kế toán'))}
+              {renderItemRow('bar-chart-outline', 'Báo cáo', () => switchTab('reports'))}
 
               {/* PHÂN PHỐI (DMS) */}
               {renderSectionHeader('PHÂN PHỐI (DMS)')}
-              {renderItemRow('ribbon-outline', 'KPI Sales', () => handleFeaturePress('KPI Sales'))}
-              {renderItemRow('map-outline', 'Hoạt động đi tuyến', () => handleFeaturePress('Hoạt động đi tuyến'))}
-              {renderItemRow('calendar-outline', 'Bảng chấm công', () => handleFeaturePress('Bảng chấm công'))}
-              {renderItemRow('bar-chart-outline', 'Report NVBH', () => switchTab('reports'))}
+              {renderItemRow('finger-print-outline', 'Chấm công & Lịch sử', () => navigateTo('/attendance'))}
 
-              {/* HỆ THỐNG */}
-              {renderSectionHeader('HỆ THỐNG')}
-              {renderItemRow('people-circle-outline', 'Người dùng', () => handleFeaturePress('Người dùng'))}
-              {renderItemRow('shield-checkmark-outline', 'Phân quyền RBAC', () => handleFeaturePress('Phân quyền RBAC'))}
+              {/* TÀI KHOẢN */}
+              {renderSectionHeader('TÀI KHOẢN')}
+              {renderItemRow('person-outline', 'Hồ sơ cá nhân', () => navigateTo('/profile'))}
             </ScrollView>
           </Animated.View>
         </View>
