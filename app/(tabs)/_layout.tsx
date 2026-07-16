@@ -293,6 +293,7 @@ export default function TabLayout() {
               {/* PHÂN PHỐI (DMS) */}
               {renderSectionHeader('PHÂN PHỐI (DMS)')}
               {renderItemRow('finger-print-outline', 'Chấm công & Lịch sử', () => navigateTo('/attendance'))}
+              {renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
 
               {/* TÀI KHOẢN */}
               {renderSectionHeader('TÀI KHOẢN')}

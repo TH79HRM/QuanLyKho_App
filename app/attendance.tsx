@@ -57,6 +57,27 @@ function getDayInVN(dateStr: string): number {
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+// Company GPS Geofencing configuration (read from .env)
+const COMPANY_LAT = Number(process.env.EXPO_PUBLIC_COMPANY_LAT) || 21.01273;
+const COMPANY_LNG = Number(process.env.EXPO_PUBLIC_COMPANY_LNG) || 105.76672;
+const MAX_RADIUS_METERS = Number(process.env.EXPO_PUBLIC_MAX_RADIUS_METERS) || 200;
+
+function getDistanceInMeters(lat1: number, lon1: number, lat2: number, lon2: number): number {
+  const R = 6371e3; // Bán kính Trái Đất (mét)
+  const phi1 = (lat1 * Math.PI) / 180;
+  const phi2 = (lat2 * Math.PI) / 180;
+  const deltaPhi = ((lat2 - lat1) * Math.PI) / 180;
+  const deltaLambda = ((lon2 - lon1) * Math.PI) / 180;
+
+  const a =
+    Math.sin(deltaPhi / 2) * Math.sin(deltaPhi / 2) +
+    Math.cos(phi1) * Math.cos(phi2) *
+    Math.sin(deltaLambda / 2) * Math.sin(deltaLambda / 2);
+  const c = 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+
+  return R * c; // Khoảng cách tính bằng mét
+}
+
 export default function AttendanceScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
@@ -72,6 +93,7 @@ export default function AttendanceScreen() {
   /* ─── GPS ─── */
   const [gpsText, setGpsText] = useState('Đang xác định vị trí...');
   const [gpsCoords, setGpsCoords] = useState('');
+  const [distanceToCompany, setDistanceToCompany] = useState<number | null>(null);
 
   const fetchLocation = useCallback(async () => {
     if (!Location) { setGpsText('GPS chưa khả dụng (cần rebuild)'); return; }
@@ -81,6 +103,10 @@ export default function AttendanceScreen() {
       const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
       const { latitude, longitude } = loc.coords;
       setGpsCoords(`${latitude.toFixed(5)}° N, ${longitude.toFixed(5)}° E`);
+
+      const distance = getDistanceInMeters(latitude, longitude, COMPANY_LAT, COMPANY_LNG);
+      setDistanceToCompany(distance);
+
       try {
         const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
         if (geo) {
@@ -125,8 +151,8 @@ export default function AttendanceScreen() {
       const mm = String(m + 1).padStart(2, '0');
       const ld = new Date(y, m + 1, 0).getDate();
       const res = await api.get('/timekeeping/my-logs', {
-        params: { 
-          startDate: `${y}-${mm}-01`, 
+        params: {
+          startDate: `${y}-${mm}-01`,
           endDate: `${y}-${mm}-${String(ld).padStart(2, '0')}`,
         },
       });
@@ -150,6 +176,17 @@ export default function AttendanceScreen() {
     setActionLoad(true);
     try {
       await fetchLocation();
+
+      // Enforce geofencing check
+      if (distanceToCompany !== null && distanceToCompany > MAX_RADIUS_METERS) {
+        Alert.alert(
+          'Ngoài phạm vi chấm công',
+          `Bạn đang cách công ty ${Math.round(distanceToCompany)}m (Giới hạn cho phép là ${MAX_RADIUS_METERS}m). Vui lòng di chuyển tới văn phòng để thực hiện chấm công!`
+        );
+        setActionLoad(false);
+        return;
+      }
+
       const res = await api.post('/timekeeping/my-checkin', { gpsLocation: gpsCoords ? `${gpsCoords} (${gpsText})` : gpsText, notes: attendanceNote.trim() || undefined });
       if (res.data?.status === 'success') {
         Toast.show({ type: 'success', text1: 'CHECK-IN thành công!', text2: res.data.message });
@@ -164,6 +201,15 @@ export default function AttendanceScreen() {
   };
 
   const handleCheckOut = () => {
+    // Check geofence before showing confirmation dialog
+    if (distanceToCompany !== null && distanceToCompany > MAX_RADIUS_METERS) {
+      Alert.alert(
+        'Ngoài phạm vi chấm công',
+        `Bạn đang cách công ty ${Math.round(distanceToCompany)}m (Giới hạn cho phép là ${MAX_RADIUS_METERS}m). Vui lòng di chuyển tới văn phòng để thực hiện chấm công!`
+      );
+      return;
+    }
+
     Alert.alert('Xác nhận Check-out', 'Kết thúc ca làm việc hôm nay?', [
       { text: 'Hủy', style: 'cancel' },
       {
@@ -171,6 +217,16 @@ export default function AttendanceScreen() {
           setActionLoad(true);
           try {
             await fetchLocation();
+
+            if (distanceToCompany !== null && distanceToCompany > MAX_RADIUS_METERS) {
+              Alert.alert(
+                'Ngoài phạm vi chấm công',
+                `Bạn đang cách công ty ${Math.round(distanceToCompany)}m (Giới hạn cho phép là ${MAX_RADIUS_METERS}m). Vui lòng di chuyển tới văn phòng để thực hiện chấm công!`
+              );
+              setActionLoad(false);
+              return;
+            }
+
             const res = await api.post('/timekeeping/my-checkout', { gpsLocation: gpsCoords ? `${gpsCoords} (${gpsText})` : gpsText, notes: attendanceNote.trim() || undefined });
             if (res.data?.status === 'success') {
               Toast.show({ type: 'success', text1: 'CHECK-OUT thành công!', text2: res.data.message });
@@ -300,6 +356,21 @@ export default function AttendanceScreen() {
               <BaseText style={S.gpsLabel}>Vị trí hiện tại (GPS)</BaseText>
               {gpsCoords ? <BaseText style={S.gpsCoords}>{gpsCoords}</BaseText> : null}
               <BaseText style={S.gpsAddr}>{gpsText}</BaseText>
+
+              {gpsCoords ? (
+                <View style={{ marginTop: 5, flexDirection: 'row', alignItems: 'center', gap: 4 }}>
+                  <Ionicons
+                    name={distanceToCompany !== null && distanceToCompany <= MAX_RADIUS_METERS ? "checkmark-circle" : "close-circle"}
+                    size={14}
+                    color={distanceToCompany !== null && distanceToCompany <= MAX_RADIUS_METERS ? "#198754" : "#dc3545"}
+                  />
+                  <BaseText style={{ fontSize: 10.5, fontWeight: '700', color: distanceToCompany !== null && distanceToCompany <= MAX_RADIUS_METERS ? "#198754" : "#dc3545" }}>
+                    {distanceToCompany !== null
+                      ? `Cách công ty ${Math.round(distanceToCompany)}m (${distanceToCompany <= MAX_RADIUS_METERS ? 'Hợp lệ' : 'Ngoài phạm vi'})`
+                      : 'Đang tính khoảng cách...'}
+                  </BaseText>
+                </View>
+              ) : null}
             </View>
           </View>
 
