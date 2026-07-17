@@ -18,6 +18,11 @@
     },
     "android": {
       "package": "com.appcuatoi.app",
+      "config": {
+        "googleMaps": {
+          "apiKey": "AIzaSyBetEmFvqSg_a8oCX3x-154SjFUmdi-IzQ"
+        }
+      },
       "adaptiveIcon": {
         "foregroundImage": "./assets/icons/adaptive-icon.png",
         "backgroundColor": "#ffffff"
@@ -33,6 +38,13 @@
         "expo-location",
         {
           "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền truy cập vị trí để chấm công."
+        }
+      ],
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Ứng dụng cần truy cập thư viện ảnh để gửi hình ảnh.",
+          "cameraPermission": "Ứng dụng cần sử dụng máy ảnh để chụp hình check-in."
         }
       ]
     ]
