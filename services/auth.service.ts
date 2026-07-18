@@ -104,3 +104,35 @@ export async function getMeRequest(): Promise<User> {
     role: user.role,
   };
 }
+
+/**
+ * Request password reset OTP email.
+ */
+export async function forgotPasswordRequest(email: string): Promise<string> {
+  try {
+    const response = await api.post<{ status: string; message: string }>('/auth/forgot-password', {
+      email,
+    });
+    return response.data.message || 'Mã OTP đã được gửi đến email của bạn';
+  } catch (error: any) {
+    const errMsg = error?.response?.data?.message || error?.message || 'Không thể yêu cầu đặt lại mật khẩu';
+    throw new Error(errMsg);
+  }
+}
+
+/**
+ * Submit OTP and new password to reset it.
+ */
+export async function resetPasswordRequest(email: string, otp: string, newPassword: string): Promise<string> {
+  try {
+    const response = await api.post<{ status: string; message: string }>('/auth/reset-password', {
+      email,
+      otp,
+      newPassword,
+    });
+    return response.data.message || 'Đặt lại mật khẩu thành công';
+  } catch (error: any) {
+    const errMsg = error?.response?.data?.message || error?.message || 'Không thể đặt lại mật khẩu';
+    throw new Error(errMsg);
+  }
+}

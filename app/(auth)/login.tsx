@@ -38,6 +38,7 @@ export default function LoginScreen() {
   const { login, isLoading } = useAuth();
   const { colors } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
+  const [localLoading, setLocalLoading] = useState(false);
 
   const { control, handleSubmit, formState: { errors } } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
@@ -48,6 +49,7 @@ export default function LoginScreen() {
   });
 
   const onSubmit = async (data: LoginFormData) => {
+    setLocalLoading(true);
     try {
       await login(data.username, data.password);
       Toast.show({
@@ -61,6 +63,7 @@ export default function LoginScreen() {
         text1: t('auth.login_failed', 'Đăng nhập thất bại'),
         text2: err.message || t('auth.invalid_credentials', 'Sai tài khoản hoặc mật khẩu'),
       });
+      setLocalLoading(false);
     }
   };
 
@@ -137,15 +140,18 @@ export default function LoginScreen() {
               />
 
               {/* Forgot password option */}
-              <TouchableOpacity style={styles.forgotPasswordContainer}>
-                <BaseText variant="caption" style={[styles.forgotPasswordText, { color: colors.textSecondary }]}>
+              <TouchableOpacity
+                style={styles.forgotPasswordContainer}
+                onPress={() => router.push('/(auth)/forgot-password')}
+              >
+                <BaseText variant="caption" style={[styles.forgotPasswordText, { color: colors.primary, fontWeight: '700' }]}>
                   Quên mật khẩu?
                 </BaseText>
               </TouchableOpacity>
 
               {/* Login Button */}
               <View style={styles.buttonContainer}>
-                {isLoading ? (
+                {localLoading ? (
                   <View style={[styles.loadingWrapper, { backgroundColor: colors.primary, borderRadius: 12 }]}>
                     <ActivityIndicator color="#FFFFFF" size="small" />
                   </View>
