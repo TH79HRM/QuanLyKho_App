@@ -50,6 +50,7 @@ api.interceptors.request.use(
     if (config.headers) {
       config.headers['x-decrypt-payload'] = 'true';
       config.headers['ngrok-skip-browser-warning'] = 'true';
+      config.headers['bypass-tunnel-reminder'] = 'true'; // Bypasses localtunnel warning screen
     }
     console.log(`[API REQUEST] ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`);
     return config;
@@ -75,12 +76,19 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+    console.error(`[API ERROR DETAILS] message: ${error.message}, code: ${error.code}`);
+    if (error.request) {
+      console.error(`[API ERROR REQUEST] Native request info present. ReadyState: ${error.request.readyState}, Status: ${error.request.status}`);
+    } else {
+      console.error(`[API ERROR NO REQUEST] No request object on error.`);
+    }
+
     console.error(`[API RESPONSE ERROR] Status ${error.response?.status} from ${originalRequest?.url}`, error.response?.data);
 
     // Handle 401 Unauthorized errors (token expired)
     if (error.response?.status === 401 && !originalRequest._retry) {
       originalRequest._retry = true;
-      
+
       try {
         const { refreshToken } = await getToken();
         if (refreshToken) {

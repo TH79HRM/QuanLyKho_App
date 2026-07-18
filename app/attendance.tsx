@@ -465,15 +465,17 @@ export default function AttendanceScreen() {
           </View>
         </View>
 
-        {/* Bottom Actions for Working Status */}
-        {working && (
+        {/* Bottom Actions for Working Status or Completed Status */}
+        {(working || done) && (
           <View style={S.bottomActions}>
             <TouchableOpacity
-              style={[S.bottomBtn, { backgroundColor: colors.primary }]}
+              style={[S.bottomBtn, { backgroundColor: done ? '#2e7d32' : colors.primary }]}
               onPress={() => router.push('/daily-plan')}
               activeOpacity={0.8}
             >
-              <BaseText style={S.bottomBtnText}>XEM KẾ HOẠCH ĐẦU NGÀY</BaseText>
+              <BaseText style={S.bottomBtnText}>
+                {done ? 'XEM TỔNG KẾT NGÀY LÀM VIỆC' : 'XEM KẾ HOẠCH ĐẦU NGÀY'}
+              </BaseText>
             </TouchableOpacity>
           </View>
         )}

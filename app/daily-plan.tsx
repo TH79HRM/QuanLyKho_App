@@ -13,6 +13,8 @@ import {
   Keyboard,
   Image,
   Modal,
+  Animated,
+  Easing,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -105,6 +107,7 @@ export default function DailyPlanScreen() {
   /* ─── State ─── */
   const [loading, setLoading] = useState(true);
   const [submitting, setSubmitting] = useState(false);
+  const [showReportDetails, setShowReportDetails] = useState(false);
 
   // Database logs
   const [todayPlan, setTodayPlan] = useState<any>(null);
@@ -169,6 +172,105 @@ export default function DailyPlanScreen() {
   const [checkoutGpsCoords, setCheckoutGpsCoords] = useState('');
   const [checkoutGpsProgress, setCheckoutGpsProgress] = useState(0);
   const [isCheckoutGpsModalVisible, setIsCheckoutGpsModalVisible] = useState(false);
+
+  /* ─── Checkout Button Animations ─── */
+  const [pulseAnim] = useState(new Animated.Value(1));
+  const [rippleAnim] = useState(new Animated.Value(0));
+
+  useEffect(() => {
+    const pulseLoop = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, {
+          toValue: 1.05,
+          duration: 1200,
+          easing: Easing.out(Easing.ease),
+          useNativeDriver: true,
+        }),
+        Animated.timing(pulseAnim, {
+          toValue: 1,
+          duration: 1200,
+          easing: Easing.in(Easing.ease),
+          useNativeDriver: true,
+        }),
+      ])
+    );
+
+    const rippleLoop = Animated.loop(
+      Animated.timing(rippleAnim, {
+        toValue: 1,
+        duration: 2000,
+        easing: Easing.out(Easing.ease),
+        useNativeDriver: true,
+      })
+    );
+
+    if (checkoutImage) {
+      pulseLoop.start();
+      rippleLoop.start();
+    } else {
+      pulseLoop.stop();
+      rippleLoop.stop();
+      pulseAnim.setValue(1);
+      rippleAnim.setValue(0);
+    }
+
+    return () => {
+      pulseLoop.stop();
+      rippleLoop.stop();
+    };
+  }, [checkoutImage]);
+
+  const rippleScale = rippleAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [1, 1.4],
+  });
+
+  const rippleOpacity = rippleAnim.interpolate({
+    inputRange: [0, 1],
+    outputRange: [0.6, 0],
+  });
+
+  const fetchCheckoutLocation = async () => {
+    if (!Location) {
+      setCheckoutGpsText('GPS không khả dụng');
+      return;
+    }
+    try {
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') {
+        setCheckoutGpsText('Chưa cấp quyền GPS');
+        return;
+      }
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
+      const { latitude, longitude } = loc.coords;
+      setCheckoutGpsCoords(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
+
+      let addressStr = `${latitude.toFixed(5)}° N, ${longitude.toFixed(5)}° E`;
+      try {
+        const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (geo) {
+          const detail = geo.street || geo.name || '';
+          const district = geo.district || geo.subregion || '';
+          const city = geo.city || geo.region || '';
+          const parts = [detail, district, city].filter(Boolean);
+          if (parts.length > 0) addressStr = parts.join(', ');
+        }
+      } catch (err) {
+        console.log('Geocoding error:', err);
+      }
+      setCheckoutGpsText(addressStr);
+    } catch (e) {
+      setCheckoutGpsText('Không lấy được GPS');
+    }
+  };
+
+  useEffect(() => {
+    if (showEodCheckout) {
+      setCheckoutGpsText('Đang xác định vị trí...');
+      setCheckoutGpsCoords('');
+      fetchCheckoutLocation();
+    }
+  }, [showEodCheckout]);
 
   const toggleTask = (id: number) => {
     setTasks(prev =>
@@ -381,8 +483,8 @@ export default function DailyPlanScreen() {
 
   /* ─── EOD Image Picker Helpers ─── */
   const handlePickEodImage = async () => {
-    if (eodImages.length >= 5) {
-      Alert.alert('Giới hạn', 'Bạn chỉ được chụp/chọn tối đa 5 ảnh minh chứng.');
+    if (eodImages.length >= 100) {
+      Alert.alert('Giới hạn', 'Bạn chỉ được chụp/chọn tối đa 100 ảnh minh chứng.');
       return;
     }
     Alert.alert('Thêm ảnh minh chứng', 'Vui lòng chọn nguồn ảnh', [
@@ -634,14 +736,14 @@ export default function DailyPlanScreen() {
           {showEodForm
             ? 'Báo cáo cuối ngày'
             : showEodCheckout
-            ? 'Điểm danh cuối ngày'
-            : todayLog?.checkOutTime
-            ? 'Hoàn thành ngày'
-            : todayEndDayReport
-            ? 'Báo cáo cuối ngày'
-            : todayPlan
-            ? (isTimeForMidDay && !isMidDaySubmitted && showMidDayForm ? 'Báo cáo nửa ngày' : 'Trong ca làm việc')
-            : 'Kế hoạch đầu ngày'}
+              ? 'Điểm danh cuối ngày'
+              : todayLog?.checkOutTime
+                ? 'Hoàn thành ngày'
+                : todayEndDayReport
+                  ? 'Báo cáo cuối ngày'
+                  : todayPlan
+                    ? (isTimeForMidDay && !isMidDaySubmitted && showMidDayForm ? 'Báo cáo nửa ngày' : 'Trong ca làm việc')
+                    : 'Kế hoạch đầu ngày'}
         </BaseText>
         <View style={{ width: 32 }} />
       </View>
@@ -1070,7 +1172,7 @@ export default function DailyPlanScreen() {
 
           {/* Proof Photos */}
           <View style={S.checklistBlock}>
-            <BaseText style={S.checklistTitle}>Ảnh cửa hàng / minh chứng (tối đa 5)</BaseText>
+            <BaseText style={S.checklistTitle}>Ảnh cửa hàng / minh chứng (tối đa 100)</BaseText>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', paddingVertical: 8 }}>
               {eodImages.map((img, idx) => (
                 <View key={idx} style={{ marginRight: 12, position: 'relative' }}>
@@ -1086,7 +1188,7 @@ export default function DailyPlanScreen() {
                   </TouchableOpacity>
                 </View>
               ))}
-              {eodImages.length < 5 && (
+              {eodImages.length < 100 && (
                 <TouchableOpacity
                   style={S.addImageBtn}
                   onPress={handlePickEodImage}
@@ -1172,30 +1274,49 @@ export default function DailyPlanScreen() {
               )}
             </View>
 
-            {/* Fingerprint Button */}
-            <TouchableOpacity
-              style={[
-                S.lockIconWrapper,
-                {
-                  width: 110,
-                  height: 110,
-                  borderRadius: 55,
-                  backgroundColor: checkoutImage ? colors.primary + '15' : '#e2e8f0',
-                  borderWidth: 2,
-                  borderColor: checkoutImage ? colors.primary : '#cbd5e1',
-                  marginBottom: 16
-                }
-              ]}
-              onPress={handleExecuteCheckout}
-              disabled={!checkoutImage}
-              activeOpacity={0.8}
-            >
-              <Ionicons
-                name="finger-print"
-                size={48}
-                color={checkoutImage ? colors.primary : '#94a3b8'}
-              />
-            </TouchableOpacity>
+            {/* Fingerprint Button Container with pulse and radar ripple effects */}
+            <View style={{ width: 160, height: 160, alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: 12 }}>
+              {/* Radar Ripple behind the button */}
+              {checkoutImage ? (
+                <Animated.View
+                  style={{
+                    position: 'absolute',
+                    width: 110,
+                    height: 110,
+                    borderRadius: 55,
+                    backgroundColor: colors.primary,
+                    transform: [{ scale: rippleScale }],
+                    opacity: rippleOpacity,
+                  }}
+                />
+              ) : null}
+
+              <Animated.View style={{ transform: [{ scale: checkoutImage ? pulseAnim : 1 }] }}>
+                <TouchableOpacity
+                  style={[
+                    S.lockIconWrapper,
+                    {
+                      width: 110,
+                      height: 110,
+                      borderRadius: 55,
+                      backgroundColor: checkoutImage ? colors.primary + '15' : '#e2e8f0',
+                      borderWidth: 2,
+                      borderColor: checkoutImage ? colors.primary : '#cbd5e1',
+                      marginBottom: 0,
+                    }
+                  ]}
+                  onPress={handleExecuteCheckout}
+                  disabled={!checkoutImage}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name="finger-print"
+                    size={48}
+                    color={checkoutImage ? colors.primary : '#94a3b8'}
+                  />
+                </TouchableOpacity>
+              </Animated.View>
+            </View>
 
             <BaseText style={[S.lockTitle, { fontSize: 14, color: checkoutImage ? '#0f172a' : '#94a3b8' }]}>
               {checkoutImage ? 'CHECK OUT' : 'Chụp ảnh để kích hoạt vân tay'}
@@ -1209,10 +1330,10 @@ export default function DailyPlanScreen() {
               <Ionicons name="location" size={20} color={colors.primary} />
               <View style={{ flex: 1 }}>
                 <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#475569' }}>
-                  GPS Hoạt động:
+                  Vị trí hiện tại (GPS):
                 </BaseText>
-                <BaseText style={{ fontSize: 12, color: '#0f172a', marginTop: 2 }} numberOfLines={1}>
-                  Tọa độ & Địa chỉ tự động ghi nhận
+                <BaseText style={{ fontSize: 12, color: '#0f172a', marginTop: 2 }} numberOfLines={2}>
+                  {checkoutGpsText} {checkoutGpsCoords ? `(${checkoutGpsCoords})` : ''}
                 </BaseText>
               </View>
               <View style={{ backgroundColor: '#e8f5e9', paddingHorizontal: 8, paddingVertical: 4, borderRadius: 6 }}>
@@ -1235,70 +1356,260 @@ export default function DailyPlanScreen() {
           showsVerticalScrollIndicator={false}
           contentContainerStyle={S.scrollContainer}
         >
-          <View style={[S.lockWrapper, { paddingVertical: 40 }]}>
-            {/* Confetti or Celebratory Icon */}
+          <View style={[S.lockWrapper, { paddingVertical: 10, paddingTop: 5 }]}>
+            {/* Lottie Congratulations Animation */}
+            <LottieView
+              source={require('../assets/lotties/Congratulations.json')}
+              autoPlay
+              loop
+              style={{ width: 180, height: 160, marginTop: -25, marginBottom: -20 }}
+            />
+
+            <BaseText style={{ fontSize: 18, fontWeight: '800', color: '#0f172a', textAlign: 'center', marginTop: 0 }}>
+              Bạn đã hoàn thành ngày làm việc!
+            </BaseText>
+            <BaseText style={{ fontSize: 13, color: '#64748b', marginTop: 4, textAlign: 'center', marginBottom: 18 }}>
+              Chúc mừng bạn!
+            </BaseText>
+
+            {/* Unified Summary Card Group */}
             <View style={{
-              width: 90,
-              height: 90,
-              borderRadius: 45,
-              backgroundColor: '#e8f5e9',
-              alignItems: 'center',
-              justifyContent: 'center',
-              marginBottom: 20
+              width: '100%',
+              backgroundColor: '#ffffff',
+              borderRadius: 16,
+              padding: 16,
+              borderWidth: 1,
+              borderColor: '#e2e8f0',
+              shadowColor: '#000000',
+              shadowOffset: { width: 0, height: 2 },
+              shadowOpacity: 0.04,
+              shadowRadius: 8,
+              elevation: 2,
+              marginBottom: 20,
+              gap: 12
             }}>
-              <Ionicons name="checkmark-circle" size={56} color="#2e7d32" />
-            </View>
-
-            <BaseText style={[S.lockTitle, { fontSize: 20, color: '#2e7d32', fontWeight: '800' }]}>
-              HOÀN THÀNH NGÀY LÀM VIỆC!
-            </BaseText>
-            <BaseText style={{ color: '#64748b', fontSize: 13, marginTop: 6, textAlign: 'center', paddingHorizontal: 16 }}>
-              Chúc mừng bạn đã kết thúc ca trực hôm nay.{'\n'}Hẹn gặp lại bạn vào ngày mai!
-            </BaseText>
-
-            {/* Performance card */}
-            <View style={[S.statusHeaderCard, { width: '100%', flexDirection: 'column', alignItems: 'stretch', gap: 10, marginTop: 28, padding: 16, backgroundColor: '#f8fafc' }]}>
-              <BaseText style={{ fontSize: 13.5, fontWeight: '800', color: '#475569', borderBottomWidth: 0.5, borderBottomColor: '#cbd5e1', paddingBottom: 8 }}>
-                TỔNG KẾT CA TRỰC
-              </BaseText>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                <BaseText style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Giờ Check-in:</BaseText>
-                <BaseText style={{ fontSize: 13, color: '#0f172a', fontWeight: '700' }}>{todayLog.checkInTime}</BaseText>
+              {/* Check In / Out Time Row */}
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1, backgroundColor: '#f8fafc', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#f1f5f9', alignItems: 'center' }}>
+                  <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Giờ Vào Ca</BaseText>
+                  <BaseText style={{ fontSize: 15, color: '#0f172a', fontWeight: '800', marginTop: 4 }}>
+                    {todayLog.checkInTime || '08:00 AM'}
+                  </BaseText>
+                </View>
+                <View style={{ flex: 1, backgroundColor: '#f8fafc', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#f1f5f9', alignItems: 'center' }}>
+                  <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Giờ Ra Ca</BaseText>
+                  <BaseText style={{ fontSize: 15, color: '#0f172a', fontWeight: '800', marginTop: 4 }}>
+                    {todayLog.checkOutTime || '17:30 PM'}
+                  </BaseText>
+                </View>
               </View>
 
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                <BaseText style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Giờ Check-out:</BaseText>
-                <BaseText style={{ fontSize: 13, color: '#0f172a', fontWeight: '700' }}>{todayLog.checkOutTime}</BaseText>
-              </View>
-
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                <BaseText style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Tổng thời gian:</BaseText>
-                <BaseText style={{ fontSize: 13, color: '#2e7d32', fontWeight: '800' }}>
+              {/* Total Duration Block */}
+              <View style={{ width: '100%', backgroundColor: '#f8fafc', padding: 14, borderRadius: 10, borderWidth: 1, borderColor: '#f1f5f9', alignItems: 'center' }}>
+                <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Tổng thời gian</BaseText>
+                <BaseText style={{ fontSize: 18, color: '#2e7d32', fontWeight: '800', marginTop: 4 }}>
                   {calculateTotalHours(todayLog.checkInTime, todayLog.checkOutTime)}
                 </BaseText>
               </View>
 
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                <BaseText style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Số đơn hàng:</BaseText>
-                <BaseText style={{ fontSize: 13, color: '#0f172a', fontWeight: '700' }}>{eodOrders} đơn</BaseText>
+              {/* Orders and Revenue Row */}
+              <View style={{ flexDirection: 'row', gap: 12 }}>
+                <View style={{ flex: 1, backgroundColor: '#f8fafc', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#f1f5f9', alignItems: 'center' }}>
+                  <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Đơn hàng</BaseText>
+                  <BaseText style={{ fontSize: 15, color: '#0f172a', fontWeight: '800', marginTop: 4 }}>
+                    {todayStats.ordersActual || todayEndDayReport?.ordersActual || 0}
+                  </BaseText>
+                </View>
+                <View style={{ flex: 1.5, backgroundColor: '#f8fafc', padding: 12, borderRadius: 10, borderWidth: 1, borderColor: '#f1f5f9', alignItems: 'center' }}>
+                  <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>Doanh thu</BaseText>
+                  <BaseText style={{ fontSize: 15, color: colors.primary, fontWeight: '800', marginTop: 4 }}>
+                    {formatVND(todayStats.revenueActual || todayEndDayReport?.revenueActual || 0)}
+                  </BaseText>
+                </View>
+              </View>
+            </View>
+
+            {/* Vị trí ra ca GPS (Precise checkout position) */}
+            {todayLog?.checkOutAddress ? (
+              <View style={[S.statusHeaderCard, { width: '100%', padding: 12, backgroundColor: '#f0fdf4', borderColor: '#bbf7d0', borderWidth: 1, flexDirection: 'row', alignItems: 'center', marginBottom: 12 }]}>
+                <Ionicons name="location" size={22} color="#166534" style={{ marginRight: 8 }} />
+                <View style={{ flex: 1 }}>
+                  <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#166534' }}>
+                    Vị trí ra ca (GPS):
+                  </BaseText>
+                  <BaseText style={{ fontSize: 12, color: '#14532d', marginTop: 2, fontWeight: '600' }} numberOfLines={2}>
+                    {todayLog.checkOutAddress}
+                  </BaseText>
+                  {todayLog.checkOutGps ? (
+                    <BaseText style={{ fontSize: 11, color: '#166534', marginTop: 1 }}>
+                      Tọa độ: {todayLog.checkOutGps}
+                    </BaseText>
+                  ) : null}
+                </View>
+                <View style={{ backgroundColor: '#dcfce7', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4 }}>
+                  <BaseText style={{ fontSize: 9, color: '#15803d', fontWeight: '800' }}>GPS Tốt</BaseText>
+                </View>
+              </View>
+            ) : null}
+
+            {/* Tiến trình trong ngày (Timeline) */}
+            <View style={[S.timelineBlock, { width: '100%', marginTop: 8, marginBottom: 16, backgroundColor: '#ffffff', borderWidth: 1, borderColor: '#e2e8f0', borderRadius: 16, padding: 16 }]}>
+              <BaseText style={[S.timelineTitle, { marginBottom: 12 }]}>Tiến trình trong ngày</BaseText>
+
+              {/* Step 1: Chấm công đầu ngày ✅ */}
+              <View style={S.timelineStep}>
+                <View style={S.timelineIndicator}>
+                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                  <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                </View>
+                <View style={S.timelineContent}>
+                  <BaseText style={S.stepTitle}>Chấm công đầu ngày</BaseText>
+                  <BaseText style={S.stepTime}>
+                    {todayLog?.checkInTime ? todayLog.checkInTime : (todayLog?.createdAt ? getFormattedTime(todayLog.createdAt) : '08:00 AM')}
+                  </BaseText>
+                </View>
               </View>
 
-              <View style={{ flexDirection: 'row', justifyContent: 'space-between', paddingVertical: 4 }}>
-                <BaseText style={{ fontSize: 13, color: '#64748b', fontWeight: '600' }}>Doanh số đạt:</BaseText>
-                <BaseText style={{ fontSize: 13, color: colors.primary, fontWeight: '800' }}>
-                  {formatVND(eodRevenue)}
-                </BaseText>
+              {/* Step 2: Kế hoạch đầu ngày ✅ */}
+              <View style={S.timelineStep}>
+                <View style={S.timelineIndicator}>
+                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                  <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                </View>
+                <View style={S.timelineContent}>
+                  <BaseText style={S.stepTitle}>Kế hoạch đầu ngày</BaseText>
+                  <BaseText style={S.stepTime}>{todayPlan?.submittedAt ? getFormattedTime(todayPlan.submittedAt) : '08:05 AM'}</BaseText>
+                </View>
+              </View>
+
+              {/* Step 3: Báo cáo giữa ngày ✅ */}
+              <View style={S.timelineStep}>
+                <View style={S.timelineIndicator}>
+                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                  <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                </View>
+                <View style={S.timelineContent}>
+                  <BaseText style={S.stepTitle}>Báo cáo giữa ngày</BaseText>
+                  <BaseText style={S.stepTime}>{getFormattedTime(todayMidDayReport?.submittedAt)}</BaseText>
+                </View>
+              </View>
+
+              {/* Step 4: Báo cáo cuối ngày ✅ */}
+              <View style={S.timelineStep}>
+                <View style={S.timelineIndicator}>
+                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
+                  <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                </View>
+                <View style={S.timelineContent}>
+                  <BaseText style={S.stepTitle}>Báo cáo cuối ngày</BaseText>
+                  <BaseText style={S.stepTime}>{getFormattedTime(todayEndDayReport?.submittedAt)}</BaseText>
+                </View>
+              </View>
+
+              {/* Step 5: Điểm danh cuối ngày ✅ */}
+              <View style={S.timelineStep}>
+                <View style={S.timelineIndicator}>
+                  <Ionicons name="checkmark-circle" size={20} color="#2e7d32" />
+                </View>
+                <View style={S.timelineContent}>
+                  <BaseText style={S.stepTitle}>Điểm danh cuối ngày</BaseText>
+                  <BaseText style={S.stepTime}>{todayLog?.checkOutTime}</BaseText>
+                </View>
               </View>
             </View>
 
             <TouchableOpacity
-              style={[S.actionBtn, { width: '100%', height: 52, backgroundColor: colors.primary, borderRadius: 14, marginTop: 28 }]}
-              onPress={() => router.replace('/(tabs)')}
+              style={[S.actionBtn, { width: '100%', height: 50, backgroundColor: '#2e7d32', borderRadius: 12 }]}
+              onPress={() => router.replace('/(tabs)/home')}
               activeOpacity={0.8}
             >
               <BaseText style={S.actionBtnText}>VỀ TRANG CHỦ</BaseText>
             </TouchableOpacity>
+
+            {/* View Details Accordion (Read-Only) */}
+            <TouchableOpacity
+              style={{
+                width: '100%',
+                backgroundColor: '#f1f5f9',
+                padding: 14,
+                borderRadius: 12,
+                flexDirection: 'row',
+                justifyContent: 'space-between',
+                alignItems: 'center',
+                marginTop: 16,
+                borderWidth: 1,
+                borderColor: '#cbd5e1'
+              }}
+              onPress={() => setShowReportDetails(!showReportDetails)}
+              activeOpacity={0.7}
+            >
+              <BaseText style={{ fontSize: 13, fontWeight: '700', color: '#475569' }}>
+                XEM CHI TIẾT BÁO CÁO TRONG NGÀY
+              </BaseText>
+              <Ionicons name={showReportDetails ? "chevron-up" : "chevron-down"} size={20} color="#475569" />
+            </TouchableOpacity>
+
+            {showReportDetails && (
+              <View style={{ width: '100%', marginTop: 12, gap: 12 }}>
+                {/* 1. Kế hoạch đầu ngày */}
+                {todayPlan && (
+                  <View style={{ backgroundColor: '#ffffff', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1' }}>
+                    <BaseText style={{ fontSize: 13, fontWeight: '800', color: colors.primary, marginBottom: 10 }}>
+                      1. Kế hoạch đầu ngày
+                    </BaseText>
+                    <View style={{ gap: 6 }}>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Viếng thăm mục tiêu: <BaseText style={{ fontWeight: '700' }}>{todayPlan.visitsTarget || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• SKU mở mới mục tiêu: <BaseText style={{ fontWeight: '700' }}>{todayPlan.newSkuTarget || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Đơn hàng mục tiêu: <BaseText style={{ fontWeight: '700' }}>{todayPlan.ordersTarget || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh số mục tiêu: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayPlan.revenueTarget || 0)}</BaseText></BaseText>
+                      {todayPlan.notes ? (
+                        <BaseText style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic', marginTop: 4 }}>Ghi chú: {todayPlan.notes}</BaseText>
+                      ) : null}
+                    </View>
+                  </View>
+                )}
+
+                {/* 2. Báo cáo giữa ngày */}
+                {todayMidDayReport && (
+                  <View style={{ backgroundColor: '#ffffff', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1' }}>
+                    <BaseText style={{ fontSize: 13, fontWeight: '800', color: colors.primary, marginBottom: 10 }}>
+                      2. Báo cáo giữa ngày
+                    </BaseText>
+                    <View style={{ gap: 6 }}>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Viếng thăm: <BaseText style={{ fontWeight: '700' }}>{todayMidDayReport.visitsActual || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Đơn hàng: <BaseText style={{ fontWeight: '700' }}>{todayMidDayReport.ordersActual || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh số đạt: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayMidDayReport.salesActual || todayMidDayReport.revenueActual || 0)}</BaseText></BaseText>
+                      {todayMidDayReport.notes ? (
+                        <BaseText style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic', marginTop: 4 }}>Ghi chú: {todayMidDayReport.notes}</BaseText>
+                      ) : null}
+                    </View>
+                  </View>
+                )}
+
+                {/* 3. Báo cáo cuối ngày */}
+                {todayEndDayReport && (
+                  <View style={{ backgroundColor: '#ffffff', padding: 14, borderRadius: 12, borderWidth: 1, borderColor: '#cbd5e1' }}>
+                    <BaseText style={{ fontSize: 13, fontWeight: '800', color: colors.primary, marginBottom: 10 }}>
+                      3. Báo cáo cuối ngày
+                    </BaseText>
+                    <View style={{ gap: 6 }}>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Viếng thăm thực tế: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.visitsActual || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Đơn hàng thực tế: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.ordersActual || 0}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh thu thực tế: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayEndDayReport.revenueActual || 0)}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Thu tiền thực tế: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayEndDayReport.collectionActual || 0)}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• SKU bán chạy: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.bestSkuInfo || 'N/A'}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Tồn kho: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.stockInfo || 'N/A'}</BaseText></BaseText>
+                      {todayEndDayReport.obstacles ? (
+                        <BaseText style={{ fontSize: 12, color: '#dc3545', marginTop: 4 }}>• Khó khăn: {todayEndDayReport.obstacles}</BaseText>
+                      ) : null}
+                      {todayEndDayReport.suggestions ? (
+                        <BaseText style={{ fontSize: 12, color: '#2e7d32', marginTop: 4 }}>• Kiến nghị: {todayEndDayReport.suggestions}</BaseText>
+                      ) : null}
+                    </View>
+                  </View>
+                )}
+              </View>
+            )}
           </View>
         </ScrollView>
       ) : todayEndDayReport ? (
