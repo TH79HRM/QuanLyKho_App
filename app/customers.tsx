@@ -9,6 +9,7 @@ import {
   TextInput,
   Dimensions,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
@@ -66,6 +67,7 @@ export default function KPISalesScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // State Management
   const [period, setPeriod] = useState('2026-07'); 
@@ -221,7 +223,7 @@ export default function KPISalesScreen() {
       : `${progressPercent}% so với tháng trước`;
 
   return (
-    <View style={[styles.container, { backgroundColor: '#F4F6F8' }]}>
+    <View style={[styles.container, { backgroundColor: '#F4F6F8', paddingBottom: insets.bottom }]}>
       
       {/* Top Banner Profile Segment */}
       <View style={[styles.headerBanner, { backgroundColor: colors.primary }]}>

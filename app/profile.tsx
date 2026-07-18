@@ -1,5 +1,6 @@
 import React from 'react';
 import { View, StyleSheet, TouchableOpacity, ScrollView } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useRouter } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { Ionicons } from '@expo/vector-icons';
@@ -14,6 +15,7 @@ export default function ProfileScreen() {
   const { colorTheme, toggleColorTheme, colors, spacing, borderRadius } = useTheme();
   const { user, logout } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   const handleLanguageChange = (lang: string) => {
     i18n.changeLanguage(lang);
@@ -25,7 +27,7 @@ export default function ProfileScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: colors.background }]}>
+    <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>
       {/* Header Bar */}
       <View style={[styles.headerBar, { borderBottomColor: colors.border, paddingHorizontal: spacing.md }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>

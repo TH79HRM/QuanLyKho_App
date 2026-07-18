@@ -14,6 +14,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import BaseText from '../../components/ui/BaseText';
@@ -26,6 +27,7 @@ export default function TabLayout() {
   const { colors, colorTheme, toggleColorTheme, spacing, borderRadius } = useTheme();
   const { user, logout } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   
   const [moreVisible, setMoreVisible] = useState(false);
   const slideAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current; // Start off-screen right
@@ -124,8 +126,8 @@ export default function TabLayout() {
           tabBarStyle: {
             backgroundColor: colors.background,
             borderTopColor: colors.border,
-            height: 60,
-            paddingBottom: 8,
+            height: 60 + (insets.bottom > 0 ? insets.bottom - 4 : 0),
+            paddingBottom: 8 + (insets.bottom > 0 ? insets.bottom - 4 : 0),
             paddingTop: 8,
           },
           tabBarLabelStyle: {
@@ -279,7 +281,7 @@ export default function TabLayout() {
             </View>
 
             {/* Scrollable list items grouped matching mockup */}
-            <ScrollView contentContainerStyle={styles.drawerScroll} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={[styles.drawerScroll, { paddingBottom: 48 + insets.bottom }]} showsVerticalScrollIndicator={false}>
               {/* KHO VẬN (WMS) */}
               {renderSectionHeader('KHO VẬN (WMS)')}
               {renderItemRow('cube-outline', 'Sản phẩm & SKU', () => navigateTo('/inventory'))}

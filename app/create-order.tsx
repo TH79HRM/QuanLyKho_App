@@ -21,6 +21,7 @@ import BaseCard from '../components/ui/BaseCard';
 import { useTheme } from '../hooks/useTheme';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 const getProductImageUrl = (imagePath: string) => {
   if (!imagePath) return '';
@@ -95,6 +96,7 @@ interface CartItem {
 export default function CreateOrderScreen() {
   const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
+  const insets = useSafeAreaInsets();
 
   // Data states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -502,8 +504,10 @@ export default function CreateOrderScreen() {
           text2: 'Đơn hàng đã được gửi lên hệ thống và chờ duyệt.',
         });
         setCheckoutModalVisible(false);
-        setCart([]);
-        router.back();
+        setTimeout(() => {
+          setCart([]);
+          router.back();
+        }, 300);
       }
     } catch (e: any) {
       console.error('Lỗi khi gửi đơn hàng:', e);
@@ -648,7 +652,7 @@ export default function CreateOrderScreen() {
   };
 
   return (
-    <View style={[styles.container, { backgroundColor: '#f8fafc' }]}>
+    <View style={[styles.container, { backgroundColor: '#f8fafc', paddingBottom: insets.bottom }]}>
       {/* Header bar */}
       <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
         <TouchableOpacity onPress={() => router.back()} style={styles.headerBackBtn}>

@@ -11,6 +11,7 @@ import {
   Dimensions,
   Image,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -39,6 +40,7 @@ export default function LeaveScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'create' | 'list'>('create');
@@ -187,7 +189,7 @@ export default function LeaveScreen() {
       </View>
 
       {/* ══════ MAIN CONTENT CARD WITH BEAUTIFUL CURVE ══════ */}
-      <View style={S.mainContainer}>
+      <View style={[S.mainContainer, { paddingBottom: insets.bottom }]}>
         {/* TAB CONTROLLERS */}
         <View style={S.tabsHeader}>
           <TouchableOpacity

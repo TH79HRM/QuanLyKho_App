@@ -14,6 +14,7 @@ import {
   KeyboardAvoidingView,
   Platform,
 } from 'react-native';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
@@ -61,6 +62,7 @@ const getFullImageUrl = (imagePath: string | null | undefined) => {
 export default function SalesRouteScreen() {
   const { colors } = useTheme();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
   const scrollViewRef = useRef<ScrollView | null>(null);
 
@@ -304,7 +306,7 @@ export default function SalesRouteScreen() {
   };
 
   return (
-    <View style={S.container}>
+    <View style={[S.container, { paddingBottom: insets.bottom }]}>
       {/* ══════ HEADER BAR ══════ */}
       <View style={[S.header, { backgroundColor: colors.primary }]}>
         <TouchableOpacity onPress={() => router.back()} style={S.backBtn}>
