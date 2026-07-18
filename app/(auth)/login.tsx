@@ -83,7 +83,7 @@ export default function LoginScreen() {
                 resizeMode="contain"
               />
               <BaseText variant="h1" align="center" style={[styles.title, { color: colors.primary }]}>
-                DMS + WMS
+                DMS + WMS T&H 79
               </BaseText>
               <BaseText variant="body" align="center" style={styles.subtitle}>
                 Đăng nhập hệ thống
@@ -186,8 +186,8 @@ const styles = StyleSheet.create({
     marginBottom: 36,
   },
   logo: {
-    width: 90,
-    height: 90,
+    width: 220,
+    height: 120,
     marginBottom: 16,
   },
   title: {

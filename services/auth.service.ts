@@ -55,24 +55,8 @@ export async function loginRequest(email: string, password: string): Promise<Aut
       refreshToken: token, // Backend uses a single token, map it to both
     };
   } catch (error: any) {
-    console.warn('Network login call failed, falling back to mock authentication', error);
-    
-    // Check if the user is entering the default admin login
-    if (email === 'admin@gmail.com' && password === '123456') {
-      return {
-        user: {
-          id: 'mock-admin-id',
-          name: 'Nguyễn Văn Admin',
-          email: 'admin@gmail.com',
-          role: 'SUPER_ADMIN',
-        },
-        accessToken: 'mock_access_token_12345',
-        refreshToken: 'mock_refresh_token_12345',
-      };
-    }
-    
-    // Propagate the server error message if available
-    const errMsg = error?.response?.data?.message || 'Sai tài khoản hoặc mật khẩu (Sử dụng admin@gmail.com / 123456 để thử)';
+    // Propagate the server error message if available, or the network error message
+    const errMsg = error?.response?.data?.message || error?.message || 'Lỗi kết nối máy chủ';
     throw new Error(errMsg);
   }
 }

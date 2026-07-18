@@ -49,10 +49,13 @@ api.interceptors.request.use(
     // Request backend to encrypt response payload
     if (config.headers) {
       config.headers['x-decrypt-payload'] = 'true';
+      config.headers['ngrok-skip-browser-warning'] = 'true';
     }
+    console.log(`[API REQUEST] ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`);
     return config;
   },
   (error: AxiosError) => {
+    console.error(`[API REQUEST ERROR]`, error);
     return Promise.reject(error);
   }
 );
@@ -60,6 +63,7 @@ api.interceptors.request.use(
 // Response interceptor: automatically decrypt if encrypted, handle token refreshes
 api.interceptors.response.use(
   (response) => {
+    console.log(`[API RESPONSE SUCCESS] ${response.status} from ${response.config.url}`);
     // Automatically decrypt payload if backend returned encrypted payload
     if (response.data && response.data.isEncrypted && typeof response.data.payload === 'string') {
       const decrypted = decryptPayload(response.data.payload);
@@ -71,6 +75,7 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
+    console.error(`[API RESPONSE ERROR] Status ${error.response?.status} from ${originalRequest?.url}`, error.response?.data);
 
     // Handle 401 Unauthorized errors (token expired)
     if (error.response?.status === 401 && !originalRequest._retry) {
@@ -87,6 +92,7 @@ api.interceptors.response.use(
             originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
             originalRequest.headers['x-decrypt-payload'] = 'true';
           }
+          console.log(`[API RETRY] Retrying ${originalRequest.url}`);
           return api(originalRequest);
         }
       } catch (refreshError) {
