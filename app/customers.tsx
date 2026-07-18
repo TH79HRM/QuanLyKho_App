@@ -11,11 +11,12 @@ import {
 } from 'react-native';
 import Svg, { Circle } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
-import BaseText from '../../components/ui/BaseText';
-import BaseCard from '../../components/ui/BaseCard';
-import { useTheme } from '../../hooks/useTheme';
-import { useAuth } from '../../hooks/useAuth';
-import api from '../../services/api';
+import { useRouter } from 'expo-router';
+import BaseText from '../components/ui/BaseText';
+import BaseCard from '../components/ui/BaseCard';
+import { useTheme } from '../hooks/useTheme';
+import { useAuth } from '../hooks/useAuth';
+import api from '../services/api';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -64,6 +65,7 @@ const CircularProgress = ({ percentage, size = 76, strokeWidth = 7, color = '#1B
 export default function KPISalesScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
+  const router = useRouter();
 
   // State Management
   const [period, setPeriod] = useState('2026-07'); 
@@ -224,6 +226,9 @@ export default function KPISalesScreen() {
       {/* Top Banner Profile Segment */}
       <View style={[styles.headerBanner, { backgroundColor: colors.primary }]}>
         <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={{ marginRight: 8, padding: 4 }}>
+            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
           <View style={styles.profileBox}>
             <View style={styles.avatarCircle}>
               <BaseText variant="h2" style={{ color: colors.primary, fontWeight: '900', fontSize: 18 }}>

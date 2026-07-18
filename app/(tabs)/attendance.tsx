@@ -18,11 +18,11 @@ import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import * as ImagePicker from 'expo-image-picker';
 
-import BaseText from '../components/ui/BaseText';
-import { useTheme } from '../hooks/useTheme';
-import { useAuth } from '../hooks/useAuth';
-import api from '../services/api';
-import { API_URL } from '../src/config/env';
+import BaseText from '../../components/ui/BaseText';
+import { useTheme } from '../../hooks/useTheme';
+import { useAuth } from '../../hooks/useAuth';
+import api from '../../services/api';
+import { API_URL } from '../../src/config/env';
 
 // Dynamic import – works even before native rebuild
 let Location: typeof import('expo-location') | null = null;
@@ -61,8 +61,6 @@ export default function AttendanceScreen() {
   const [isPreviewVisible, setIsPreviewVisible] = useState(false);
   const [isGpsModalVisible, setIsGpsModalVisible] = useState(false);
   const [gpsProgress, setGpsProgress] = useState(0);
-
-
 
   const fetchLocation = useCallback(async () => {
     if (!Location) { setGpsText('GPS chưa khả dụng (cần rebuild)'); return; }
@@ -337,14 +335,12 @@ export default function AttendanceScreen() {
   const weekDay = now.toLocaleDateString('vi-VN', { weekday: 'long' });
   const dateStr2 = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
 
-
-
   return (
     <View style={S.root}>
       {/* Navbar Header */}
       <View style={S.navBar}>
-        <TouchableOpacity onPress={() => router.back()} style={S.navBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
+        <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
+          <Ionicons name="home-outline" size={24} color="#0f172a" />
         </TouchableOpacity>
         <BaseText style={S.navTitle}>Chấm công</BaseText>
         <TouchableOpacity onPress={onRefresh} style={S.navBtn}>
@@ -395,16 +391,20 @@ export default function AttendanceScreen() {
           {done ? (
             <View style={[S.fingerprintCircle, { backgroundColor: '#6c757d', shadowColor: '#6c757d' }]}>
               <Ionicons name="checkmark-done-circle" size={44} color="#ffffff" />
-              <BaseText style={S.circleTitle}>ĐÃ CHẤM CÔNG</BaseText>
+              <BaseText style={S.circleTitle}>ĐÃ CHẤM CÔNG VỀ</BaseText>
               <BaseText style={S.circleSub}>{todayLog?.checkOutTime || 'Hôm nay'}</BaseText>
             </View>
           ) : working ? (
             <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-              <View style={[S.fingerprintCircle, { backgroundColor: colors.primary, shadowColor: colors.primary }]}>
-                <Ionicons name="checkmark-circle" size={44} color="#ffffff" style={{ marginBottom: 4 }} />
-                <BaseText style={S.circleTitle}>ĐÃ CHẤM CÔNG</BaseText>
-                <BaseText style={S.circleSub}>{todayLog?.checkInTime || '08:00 AM'}</BaseText>
-              </View>
+              <TouchableOpacity 
+                style={[S.fingerprintCircle, { backgroundColor: '#d32f2f', shadowColor: '#d32f2f' }]} 
+                onPress={handleCheckOut} 
+                activeOpacity={0.85}
+              >
+                <Ionicons name="finger-print-outline" size={44} color="#ffffff" />
+                <BaseText style={S.circleTitle}>CHẤM CÔNG RA</BaseText>
+                <BaseText style={S.circleSub}>Đã vào: {todayLog?.checkInTime || '08:00 AM'}</BaseText>
+              </TouchableOpacity>
             </Animated.View>
           ) : (
             <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
@@ -414,7 +414,7 @@ export default function AttendanceScreen() {
                 activeOpacity={0.85}
               >
                 <Ionicons name="finger-print-outline" size={44} color="#ffffff" />
-                <BaseText style={S.circleTitle}>CHẤM CÔNG</BaseText>
+                <BaseText style={S.circleTitle}>CHẤM CÔNG VÀO</BaseText>
                 <BaseText style={S.circleSub}>Nhấn để bắt đầu</BaseText>
               </TouchableOpacity>
             </Animated.View>
@@ -774,96 +774,6 @@ const S = StyleSheet.create({
     fontWeight: '800',
     letterSpacing: 0.5,
   },
-
-  divider: {
-    height: 1,
-    backgroundColor: '#f1f5f9',
-    marginVertical: 20,
-  },
-
-  calSection: {
-    width: '100%',
-  },
-
-  detailCard: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 12,
-    padding: 14,
-    marginTop: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
-  },
-  detailHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 6,
-    borderBottomWidth: 1,
-    borderBottomColor: '#f1f5f9',
-    paddingBottom: 8,
-    marginBottom: 10,
-  },
-  detailHeaderText: {
-    fontSize: 13,
-    fontWeight: '700',
-    color: '#0f172a',
-  },
-  detailContent: {
-    gap: 8,
-  },
-  detailRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    minHeight: 20,
-  },
-  detailLabel: {
-    fontSize: 12,
-    color: '#64748b',
-    fontWeight: '600',
-  },
-  detailValueText: {
-    fontSize: 12,
-    color: '#0f172a',
-    fontWeight: '700',
-    textAlign: 'right',
-    flex: 1,
-    marginLeft: 12,
-  },
-  detailBadge: {
-    paddingHorizontal: 8,
-    paddingVertical: 2,
-    borderRadius: 6,
-  },
-  detailBadgeText: {
-    fontSize: 11,
-    fontWeight: '700',
-  },
-
-  legendRow: {
-    flexDirection: 'row',
-    justifyContent: 'center',
-    gap: 20,
-    marginTop: 14,
-    borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
-    paddingTop: 12,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    gap: 5,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    borderRadius: 4,
-  },
-  legendText: {
-    fontSize: 10.5,
-    color: '#475569',
-    fontWeight: '600',
-  },
-
   /* Modal Styles for GPS fetching simulation */
   modalOverlay: {
     flex: 1,

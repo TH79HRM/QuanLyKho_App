@@ -1,4 +1,4 @@
-package com.appcuatoi.app
+package com.appdmsth79.app
 import expo.modules.splashscreen.SplashScreenManager
 
 import android.os.Build

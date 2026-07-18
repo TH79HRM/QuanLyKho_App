@@ -1,4 +1,4 @@
-package com.appcuatoi.app
+package com.appdmsth79.app
 
 import android.app.Application
 import android.content.res.Configuration

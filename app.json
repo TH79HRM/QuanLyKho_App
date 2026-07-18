@@ -7,7 +7,7 @@
     "orientation": "portrait",
     "icon": "./assets/icons/icon.png",
     "userInterfaceStyle": "light",
-    "newArchEnabled": true,
+    "newArchEnabled": false,
     "splash": {
       "image": "./assets/images/splash.png",
       "resizeMode": "contain",
@@ -17,7 +17,7 @@
       "supportsTablet": true
     },
     "android": {
-      "package": "com.appcuatoi.app",
+      "package": "com.appdmsth79.app",
       "config": {
         "googleMaps": {
           "apiKey": "AIzaSyBetEmFvqSg_a8oCX3x-154SjFUmdi-IzQ"

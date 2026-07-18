@@ -145,11 +145,11 @@ export default function TabLayout() {
           }}
         />
         <Tabs.Screen
-          name="customers"
+          name="attendance"
           options={{
-            title: 'KPI Sale',
+            title: 'Chấm công',
             tabBarIcon: ({ color, focused }) => (
-              <Ionicons name={focused ? 'ribbon' : 'ribbon-outline'} size={22} color={color} />
+              <Ionicons name={focused ? 'finger-print' : 'finger-print-outline'} size={22} color={color} />
             ),
           }}
         />
@@ -286,13 +286,13 @@ export default function TabLayout() {
 
               {/* KINH DOANH */}
               {renderSectionHeader('KINH DOANH')}
-              {renderItemRow('ribbon-outline', 'KPI Sale', () => switchTab('customers'))}
+              {renderItemRow('ribbon-outline', 'KPI Sale', () => navigateTo('/customers'))}
               {renderItemRow('receipt-outline', 'Đơn hàng', () => switchTab('orders'))}
               {renderItemRow('bar-chart-outline', 'Báo cáo', () => switchTab('reports'))}
 
               {/* PHÂN PHỐI (DMS) */}
               {renderSectionHeader('PHÂN PHỐI (DMS)')}
-              {renderItemRow('finger-print-outline', 'Chấm công & Lịch sử', () => navigateTo('/attendance'))}
+              {renderItemRow('finger-print-outline', 'Chấm công & Lịch sử', () => switchTab('attendance'))}
               {renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
               {renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
 

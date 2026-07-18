@@ -1,0 +1,1944 @@
+import React, { useState, useEffect, useCallback } from 'react';
+import {
+  View,
+  StyleSheet,
+  ScrollView,
+  TouchableOpacity,
+  ActivityIndicator,
+  TextInput,
+  Dimensions,
+  FlatList,
+  Modal,
+  Image,
+  Alert,
+  RefreshControl,
+} from 'react-native';
+import { useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Toast from 'react-native-toast-message';
+import BaseText from '../components/ui/BaseText';
+import BaseCard from '../components/ui/BaseCard';
+import { useTheme } from '../hooks/useTheme';
+import api from '../services/api';
+import { API_URL } from '../src/config/env';
+
+const getProductImageUrl = (imagePath: string) => {
+  if (!imagePath) return '';
+  if (imagePath.startsWith('http://') || imagePath.startsWith('https://') || imagePath.startsWith('data:')) {
+    return imagePath;
+  }
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
+  let cleanPath = imagePath;
+  if (cleanPath.startsWith('public/')) {
+    cleanPath = cleanPath.substring(7);
+  }
+  if (!cleanPath.includes('/')) {
+    cleanPath = `/uploads/images/${cleanPath}`;
+  } else {
+    cleanPath = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
+  }
+  return `${cleanBase}${cleanPath}`;
+};
+
+const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
+
+interface Warehouse {
+  _id: string;
+  name: string;
+  code?: string;
+  address?: string;
+}
+
+interface Customer {
+  _id: string;
+  name: string;
+  code: string;
+  type: 'DISTRIBUTOR' | 'AGENT' | 'RETAIL_CHAIN' | 'RETAILER';
+  creditLimit: number;
+  currentDebt: number;
+  phone: string;
+  address: string;
+}
+
+interface Product {
+  _id: string;
+  name: string;
+  sku: string;
+  unit?: string;
+  priceRetail: number;
+  priceDistributor: number;
+  priceBase?: number;
+  commissionRate?: number;
+  images?: string[];
+  categoryId: string;
+}
+
+interface Category {
+  _id: string;
+  name: string;
+}
+
+interface CartItem {
+  productId: string;
+  name: string;
+  sku: string;
+  unit: string;
+  price: number; // Selected price (retail or distributor)
+  priceRetail: number;
+  priceDistributor: number;
+  commissionRate: number;
+  quantity: number;
+  discount: number; // line item discount
+  total: number;
+}
+
+export default function CreateOrderScreen() {
+  const router = useRouter();
+  const { colors, spacing, borderRadius } = useTheme();
+
+  // Data states
+  const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
+  const [customers, setCustomers] = useState<Customer[]>([]);
+  const [products, setProducts] = useState<Product[]>([]);
+  const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
+
+  // Loading states
+  const [loading, setLoading] = useState(false);
+  const [submitLoading, setSubmitLoading] = useState(false);
+
+  // Selection states
+  const [selectedWarehouse, setSelectedWarehouse] = useState<Warehouse | null>(null);
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [searchQuery, setSearchQuery] = useState('');
+
+  // Cart state
+  const [cart, setCart] = useState<CartItem[]>([]);
+
+  // Checkout Form states
+  const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
+  const [showCreateCust, setShowCreateCust] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustAddress, setNewCustAddress] = useState('');
+  const [newCustType, setNewCustType] = useState<'DISTRIBUTOR' | 'AGENT' | 'RETAIL_CHAIN' | 'RETAILER'>('RETAILER');
+  const [newCustRegion, setNewCustRegion] = useState('Miền Nam');
+  const [newCustCreditLimit, setNewCustCreditLimit] = useState('0');
+  const [custSubmitLoading, setCustSubmitLoading] = useState(false);
+
+  const [orderNumber, setOrderNumber] = useState('');
+  const [discountAmountStr, setDiscountAmountStr] = useState('0');
+  const [paidAmountStr, setPaidAmountStr] = useState('0');
+
+  // Parse string with thousand separators back to number
+  const parseVndStr = (str: string) => parseInt(str.replace(/\./g, ''), 10) || 0;
+  // Format number to VND display string with dots as thousand separators
+  const formatVndInput = (str: string) => {
+    const digits = str.replace(/[^0-9]/g, '');
+    const num = parseInt(digits, 10) || 0;
+    return num === 0 ? '0' : num.toLocaleString('vi-VN');
+  };
+
+  const discountAmount = parseVndStr(discountAmountStr);
+  const paidAmount = parseVndStr(paidAmountStr);
+  const [notes, setNotes] = useState('');
+
+  // Search/Select Modals
+  const [warehouseModalVisible, setWarehouseModalVisible] = useState(false);
+  const [customerModalVisible, setCustomerModalVisible] = useState(false);
+
+  // Search inside selection modals
+  const [custSearchQuery, setCustSearchQuery] = useState('');
+  const [whSearchQuery, setWhSearchQuery] = useState('');
+
+  // Refresh & Pagination states
+  const [refreshing, setRefreshing] = useState(false);
+  const [isMounted, setIsMounted] = useState(false);
+  const [prodPage, setProdPage] = useState(1);
+  const [prodTotalPages, setProdTotalPages] = useState(1);
+  const PROD_LIMIT = 20;
+
+  const loadProducts = async (page = 1, search = searchQuery) => {
+    try {
+      const res = await api.get('/products', {
+        params: {
+          page,
+          limit: PROD_LIMIT,
+          search: search.trim()
+        }
+      });
+      setProducts(res.data?.data?.products || []);
+      setProdPage(page);
+      setProdTotalPages(res.data?.data?.totalPages || 1);
+    } catch (e) {
+      console.warn('Lỗi tải danh sách sản phẩm:', e);
+    }
+  };
+
+  const loadData = async (isRef = false) => {
+    if (isRef) {
+      setRefreshing(true);
+    } else {
+      setLoading(true);
+    }
+    try {
+      const [whRes, custRes, prodRes] = await Promise.all([
+        api.get('/warehouses'),
+        api.get('/customers'),
+        api.get('/products', {
+          params: {
+            page: 1,
+            limit: PROD_LIMIT,
+            search: ''
+          }
+        }),
+      ]);
+
+      const whs = whRes.data?.data?.warehouses || [];
+      setWarehouses(whs);
+      setCustomers(custRes.data?.data?.customers || []);
+      
+      const prodData = prodRes.data?.data?.products || [];
+      setProducts(prodData);
+      setProdPage(1);
+      setProdTotalPages(prodRes.data?.data?.totalPages || 1);
+
+      // Default to first warehouse if available and not selected yet, or if refreshing
+      if (whs.length > 0 && (!selectedWarehouse || isRef)) {
+        handleSelectWarehouse(whs[0]);
+      }
+    } catch (e) {
+      console.error('Lỗi tải dữ liệu khởi tạo tạo đơn:', e);
+      Toast.show({
+        type: 'error',
+        text1: 'Lỗi tải dữ liệu',
+        text2: 'Không thể lấy danh sách sản phẩm/khách hàng từ máy chủ.',
+      });
+    } finally {
+      setLoading(false);
+      setRefreshing(false);
+    }
+  };
+
+  // Initial Fetch
+  useEffect(() => {
+    loadData();
+  }, []);
+
+  // Debounced search for products only
+  useEffect(() => {
+    if (!isMounted) {
+      setIsMounted(true);
+      return;
+    }
+    const delayDebounce = setTimeout(() => {
+      setLoading(true);
+      loadProducts(1, searchQuery).finally(() => setLoading(false));
+    }, 450);
+
+    return () => clearTimeout(delayDebounce);
+  }, [searchQuery]);
+
+  const onRefresh = () => {
+    loadData(true);
+  };
+
+  // Fetch inventory for selected warehouse
+  const handleSelectWarehouse = async (wh: Warehouse) => {
+    setSelectedWarehouse(wh);
+    setWarehouseModalVisible(false);
+    setCart([]); // Clear cart when switching warehouses
+    try {
+      const invRes = await api.get(`/warehouses/${wh._id}/inventory`);
+      const invItems = invRes.data?.data?.inventory || [];
+      const stockMap: Record<string, number> = {};
+      invItems.forEach((item: any) => {
+        if (item.productId?._id) {
+          stockMap[item.productId._id] = item.quantityAvailable || 0;
+        }
+      });
+      setInventoryMap(stockMap);
+    } catch (e) {
+      console.warn('Lỗi lấy tồn kho chi tiết chi nhánh:', e);
+      setInventoryMap({});
+    }
+  };
+
+  // Select Customer and set default price tier
+  const handleSelectCustomer = (cust: Customer) => {
+    setSelectedCustomer(cust);
+    setCustomerModalVisible(false);
+
+    // Auto-update price tiers in cart based on new customer type
+    const isSpecialType = cust.type === 'DISTRIBUTOR' || cust.type === 'AGENT';
+    setCart(prevCart =>
+      prevCart.map(item => {
+        const newPrice = isSpecialType ? item.priceDistributor : item.priceRetail;
+        return {
+          ...item,
+          price: newPrice,
+          total: (item.quantity * newPrice) - item.discount
+        };
+      })
+    );
+  };
+
+  const handleSaveAndSelectNewCustomer = async () => {
+    if (!newCustName.trim() || !newCustPhone.trim() || !newCustAddress.trim()) {
+      Alert.alert('Cảnh báo', 'Vui lòng điền đầy đủ các thông tin bắt buộc (*)');
+      return;
+    }
+
+    setCustSubmitLoading(true);
+    try {
+      const res = await api.post('/customers', {
+        name: newCustName.trim(),
+        phone: newCustPhone.trim(),
+        address: newCustAddress.trim(),
+        type: newCustType,
+        region: newCustRegion,
+        creditLimit: Number(newCustCreditLimit) || 0,
+      });
+
+      if (res.data?.status === 'success') {
+        const newCust = res.data.data;
+        setCustomers(prev => [newCust, ...prev]);
+        handleSelectCustomer(newCust);
+        
+        // Reset form
+        setNewCustName('');
+        setNewCustPhone('');
+        setNewCustAddress('');
+        setNewCustCreditLimit('0');
+        setShowCreateCust(false);
+        setCustomerModalVisible(false);
+        Toast.show({ type: 'success', text1: 'Đã tạo và chọn khách hàng mới!' });
+      } else {
+        Alert.alert('Lỗi', res.data?.message || 'Không thể tạo khách hàng.');
+      }
+    } catch (e: any) {
+      console.error(e);
+      Alert.alert('Lỗi', e?.response?.data?.message || 'Có lỗi xảy ra khi tạo khách hàng.');
+    } finally {
+      setCustSubmitLoading(false);
+    }
+  };
+
+  // Add Item / Increment Quantity
+  const addToCart = (product: Product) => {
+    if (!selectedWarehouse) {
+      Toast.show({
+        type: 'info',
+        text1: 'Chưa chọn kho',
+        text2: 'Vui lòng chọn Kho xuất hàng trước.',
+      });
+      return;
+    }
+
+    const availableStock = inventoryMap[product._id] || 0;
+    const existing = cart.find(i => i.productId === product._id);
+    const currentQty = existing ? existing.quantity : 0;
+    const newQty = currentQty + 1;
+
+    if (newQty > availableStock) {
+      Toast.show({
+        type: 'error',
+        text1: 'Không đủ tồn kho',
+        text2: `Sản phẩm này chỉ còn ${availableStock} sản phẩm khả dụng.`,
+      });
+      return;
+    }
+
+    // Determine price tier based on customer type
+    const isSpecial = selectedCustomer?.type === 'DISTRIBUTOR' || selectedCustomer?.type === 'AGENT';
+    const price = isSpecial ? product.priceDistributor : product.priceRetail;
+
+    if (existing) {
+      setCart(cart.map(i => i.productId === product._id ? {
+        ...i,
+        quantity: newQty,
+        total: (newQty * i.price) - i.discount
+      } : i));
+    } else {
+      setCart([
+        ...cart,
+        {
+          productId: product._id,
+          name: product.name,
+          sku: product.sku,
+          unit: product.unit || 'Cái',
+          price,
+          priceRetail: product.priceRetail || 0,
+          priceDistributor: product.priceDistributor || 0,
+          commissionRate: product.commissionRate || 0,
+          quantity: 1,
+          discount: 0,
+          total: price
+        }
+      ]);
+    }
+  };
+
+  // Decrement Quantity / Remove from Cart
+  const removeFromCart = (productId: string) => {
+    const existing = cart.find(i => i.productId === productId);
+    if (!existing) return;
+
+    if (existing.quantity <= 1) {
+      setCart(cart.filter(i => i.productId !== productId));
+    } else {
+      const newQty = existing.quantity - 1;
+      setCart(cart.map(i => i.productId === productId ? {
+        ...i,
+        quantity: newQty,
+        total: (newQty * i.price) - i.discount
+      } : i));
+    }
+  };
+
+  // Update line details in checkout modal
+  const updateCartItemQty = (productId: string, qtyStr: string) => {
+    const qty = Math.max(1, parseInt(qtyStr) || 1);
+    const availableStock = inventoryMap[productId] || 0;
+
+    if (qty > availableStock) {
+      Toast.show({
+        type: 'error',
+        text1: 'Vượt tồn kho',
+        text2: `Số lượng yêu cầu lớn hơn tồn kho khả dụng (${availableStock}).`,
+      });
+      return;
+    }
+
+    setCart(cart.map(i => i.productId === productId ? {
+      ...i,
+      quantity: qty,
+      total: (qty * i.price) - i.discount
+    } : i));
+  };
+
+  const updateCartItemDiscount = (productId: string, discStr: string) => {
+    const discount = Math.max(0, parseFloat(discStr) || 0);
+    setCart(cart.map(i => i.productId === productId ? {
+      ...i,
+      discount,
+      total: (i.quantity * i.price) - discount
+    } : i));
+  };
+
+  const updateCartItemPriceType = (productId: string, type: 'retail' | 'distributor') => {
+    setCart(prevCart =>
+      prevCart.map(item => {
+        if (item.productId !== productId) return item;
+        const newPrice = type === 'retail' ? item.priceRetail : item.priceDistributor;
+        return {
+          ...item,
+          price: newPrice,
+          total: (item.quantity * newPrice) - item.discount
+        };
+      })
+    );
+  };
+
+  // Totals calculations
+  const totalItemsAmount = cart.reduce((sum, item) => sum + item.total, 0);
+  const finalAmount = Math.max(0, totalItemsAmount - discountAmount);
+  const remainingDebt = Math.max(0, finalAmount - paidAmount);
+
+  // Credit limit evaluation
+  const isOverCreditLimit = () => {
+    if (!selectedCustomer) return false;
+    const currentDebt = selectedCustomer.currentDebt || 0;
+    const creditLimit = selectedCustomer.creditLimit || 0;
+    if (creditLimit <= 0) return false;
+
+    const projectedDebt = currentDebt + remainingDebt;
+    return remainingDebt > 0 && projectedDebt > creditLimit;
+  };
+
+  // Save Order handler
+  const handleCreateOrder = async (overrideFlag = false) => {
+    if (cart.length === 0) {
+      Alert.alert('Cảnh báo', 'Vui lòng thêm sản phẩm vào giỏ hàng.');
+      return;
+    }
+
+    if (!selectedWarehouse) {
+      Alert.alert('Cảnh báo', 'Vui lòng chọn Kho xuất hàng.');
+      return;
+    }
+
+    if (!selectedCustomer) {
+      Alert.alert('Cảnh báo', 'Vui lòng chọn khách hàng.');
+      return;
+    }
+
+    setSubmitLoading(true);
+    try {
+      const payload: any = {
+        warehouseId: selectedWarehouse._id,
+        customerId: selectedCustomer._id,
+        items: cart.map(i => ({
+          productId: i.productId,
+          quantityOrdered: i.quantity,
+          price: i.price,
+          discount: i.discount,
+          commissionRate: i.commissionRate
+        })),
+        discountAmount,
+        paidAmount,
+        notes,
+        overrideCreditLimit: overrideFlag
+      };
+
+      if (orderNumber.trim()) {
+        payload.orderNumber = orderNumber.trim();
+      }
+
+      const res = await api.post('/orders', payload);
+      if (res.data?.status === 'success') {
+        Toast.show({
+          type: 'success',
+          text1: 'Thành công',
+          text2: 'Đơn hàng đã được gửi lên hệ thống và chờ duyệt.',
+        });
+        setCheckoutModalVisible(false);
+        setCart([]);
+        router.back();
+      }
+    } catch (e: any) {
+      console.error('Lỗi khi gửi đơn hàng:', e);
+      Alert.alert('Thất bại', e.response?.data?.message || 'Không thể tạo đơn hàng. Vui lòng thử lại.');
+    } finally {
+      setSubmitLoading(false);
+    }
+  };
+
+  const handleCheckoutPress = () => {
+    // If credit limit exceeded, check before continuing
+    if (isOverCreditLimit()) {
+      const currentDebt = selectedCustomer?.currentDebt || 0;
+      const creditLimit = selectedCustomer?.creditLimit || 0;
+      const projectedDebt = currentDebt + remainingDebt;
+      const overAmt = projectedDebt - creditLimit;
+
+      Alert.alert(
+        '⚠️ HẠN MỨC CÔNG NỢ VƯỢT QUÁ',
+        `Khách hàng ${selectedCustomer?.name} sẽ vượt hạn mức nợ:\n\n` +
+        `• Nợ hiện tại: ${currentDebt.toLocaleString()} đ\n` +
+        `• Nợ phát sinh: ${remainingDebt.toLocaleString()} đ\n` +
+        `• Nợ dự kiến: ${projectedDebt.toLocaleString()} đ\n` +
+        `• Hạn mức tối đa: ${creditLimit.toLocaleString()} đ\n` +
+        `• Vượt hạn mức: ${overAmt.toLocaleString()} đ\n\n` +
+        `Bạn có muốn tiếp tục tạo đơn hàng nợ vượt hạn mức này không?`,
+        [
+          { text: 'Hủy bỏ', style: 'cancel' },
+          { text: 'Vẫn tạo đơn', onPress: () => handleCreateOrder(true), style: 'destructive' }
+        ]
+      );
+      return;
+    }
+
+    handleCreateOrder(false);
+  };
+
+  // Filtered lists
+  const filteredProducts = products.filter(p => {
+    return p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.sku.toLowerCase().includes(searchQuery.toLowerCase());
+  });
+
+  const filteredCustomers = customers.filter(c =>
+    c.name.toLowerCase().includes(custSearchQuery.toLowerCase()) ||
+    c.code.toLowerCase().includes(custSearchQuery.toLowerCase()) ||
+    c.phone.includes(custSearchQuery)
+  );
+
+  const filteredWarehouses = warehouses.filter(w =>
+    w.name.toLowerCase().includes(whSearchQuery.toLowerCase()) ||
+    (w.code && w.code.toLowerCase().includes(whSearchQuery.toLowerCase()))
+  );
+
+  const activePriceTier = (prod: Product) => {
+    if (!selectedCustomer) return null;
+    return selectedCustomer.type === 'DISTRIBUTOR' || selectedCustomer.type === 'AGENT' ? 'distributor' : 'retail';
+  };
+
+  const renderProductItem = ({ item }: { item: Product }) => {
+    const qtyInCart = cart.find(i => i.productId === item._id)?.quantity || 0;
+    const stock = inventoryMap[item._id] || 0;
+    const priceTier = activePriceTier(item);
+
+    return (
+      <View style={[styles.compactProductRow, { borderBottomColor: colors.border }]}>
+        {/* Left: Product Image */}
+        <Image
+          source={item.images && item.images.length > 0 ? { uri: getProductImageUrl(item.images[0]) } : require('../assets/icons/icon.png')}
+          style={[styles.compactProductImg, { borderRadius: borderRadius.sm }]}
+          defaultSource={require('../assets/icons/icon.png')}
+        />
+
+        {/* Center: Details & Prices */}
+        <View style={styles.compactProductDetails}>
+          <BaseText variant="body" style={styles.compactProductName} numberOfLines={1}>
+            {item.name}
+          </BaseText>
+          <BaseText variant="caption" color="textSecondary" style={styles.compactProductSku}>
+            {item.sku} • Tồn: <BaseText variant="caption" style={{ color: stock > 0 ? colors.success : colors.error, fontWeight: 'bold', fontSize: 10.5 }}>{stock}</BaseText>
+          </BaseText>
+          <View style={styles.compactPriceRow}>
+            <BaseText
+              variant="caption"
+              style={[
+                styles.compactPriceText,
+                priceTier === 'retail' && { color: colors.primary, fontWeight: 'bold' }
+              ]}
+            >
+              Lẻ: {item.priceRetail.toLocaleString()}
+            </BaseText>
+            <BaseText
+              variant="caption"
+              style={[
+                styles.compactPriceText,
+                { marginLeft: 8 },
+                priceTier === 'distributor' && { color: colors.primary, fontWeight: 'bold' }
+              ]}
+            >
+              Sỉ: {item.priceDistributor.toLocaleString()}
+            </BaseText>
+          </View>
+        </View>
+
+        {/* Right: Quantity / Add Action */}
+        <View style={styles.compactProductAction}>
+          {qtyInCart > 0 ? (
+            <View style={styles.compactQtyContainer}>
+              <TouchableOpacity
+                onPress={() => removeFromCart(item._id)}
+                style={[styles.compactQtyBtn, { borderColor: colors.border }]}
+              >
+                <Ionicons name="remove" size={12} color="#334155" />
+              </TouchableOpacity>
+              <BaseText variant="caption" style={styles.compactQtyText}>
+                {qtyInCart}
+              </BaseText>
+              <TouchableOpacity
+                onPress={() => addToCart(item)}
+                style={[styles.compactQtyBtn, { borderColor: colors.border }]}
+              >
+                <Ionicons name="add" size={12} color="#334155" />
+              </TouchableOpacity>
+            </View>
+          ) : (
+            <TouchableOpacity
+              onPress={() => addToCart(item)}
+              disabled={stock === 0}
+              style={[
+                styles.compactAddBtn,
+                { backgroundColor: stock > 0 ? colors.primary : '#e2e8f0' }
+              ]}
+            >
+              <Ionicons name="add" size={12} color="#fff" style={{ marginRight: 2 }} />
+              <BaseText variant="caption" style={{ color: stock > 0 ? '#fff' : '#94a3b8', fontWeight: 'bold', fontSize: 10.5 }}>
+                {stock > 0 ? 'MUA' : 'HẾT'}
+              </BaseText>
+            </TouchableOpacity>
+          )}
+        </View>
+      </View>
+    );
+  };
+
+  return (
+    <View style={[styles.container, { backgroundColor: '#f8fafc' }]}>
+      {/* Header bar */}
+      <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
+        <TouchableOpacity onPress={() => router.back()} style={styles.headerBackBtn}>
+          <Ionicons name="arrow-back" size={24} color="#fff" />
+        </TouchableOpacity>
+        <BaseText variant="h2" style={styles.headerTitle}>
+          Đặt hàng & Công nợ
+        </BaseText>
+        <View style={{ width: 40 }} />
+      </View>
+
+      {/* Selectors Bar */}
+      <View style={styles.selectorsBarContainer}>
+        {/* Warehouse Selector */}
+        <TouchableOpacity
+          style={[styles.premiumSelector, { marginRight: 6 }]}
+          onPress={() => setWarehouseModalVisible(true)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="business" size={15} color={colors.primary} />
+          <View style={styles.selectorTextContent}>
+            <BaseText variant="caption" color="textSecondary" style={styles.selectorLabel}>
+              KHO XUẤT HÀNG
+            </BaseText>
+            <BaseText variant="body" numberOfLines={1} style={styles.selectorValue}>
+              {selectedWarehouse ? selectedWarehouse.name : 'Chọn kho...'}
+            </BaseText>
+          </View>
+          <Ionicons name="chevron-down" size={12} color="#94a3b8" />
+        </TouchableOpacity>
+
+        {/* Customer Selector */}
+        <TouchableOpacity
+          style={styles.premiumSelector}
+          onPress={() => setCustomerModalVisible(true)}
+          activeOpacity={0.7}
+        >
+          <Ionicons name="people" size={15} color={colors.primary} />
+          <View style={styles.selectorTextContent}>
+            <BaseText variant="caption" color="textSecondary" style={styles.selectorLabel}>
+              KHÁCH HÀNG
+            </BaseText>
+            <BaseText variant="body" numberOfLines={1} style={styles.selectorValue}>
+              {selectedCustomer ? selectedCustomer.name : 'Chọn khách...'}
+            </BaseText>
+          </View>
+          <Ionicons name="chevron-down" size={12} color="#94a3b8" />
+        </TouchableOpacity>
+      </View>
+
+      {/* Credit Limit Alert Banner (Exceeded Limit Warning) */}
+      {selectedCustomer && selectedCustomer.creditLimit > 0 && selectedCustomer.currentDebt > selectedCustomer.creditLimit && (
+        <View style={styles.creditWarnCard}>
+          <View style={styles.creditWarnRow}>
+            <Ionicons name="alert-circle" size={24} color="#dc2626" style={{ marginRight: 10 }} />
+            <View style={{ flex: 1 }}>
+              <BaseText variant="body" style={styles.creditWarnTitle}>
+                CẢNH BÁO CÔNG NỢ
+              </BaseText>
+              <BaseText variant="caption" style={styles.creditWarnSubtitle}>
+                Khách hàng đã vượt hạn mức tín dụng
+              </BaseText>
+
+              <View style={{ marginTop: 6 }}>
+                <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>
+                  Hạn mức: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#1e293b', fontSize: 11 }}>{selectedCustomer.creditLimit.toLocaleString()} đ</BaseText>
+                </BaseText>
+                <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2, fontSize: 11 }}>
+                  Công nợ hiện tại: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#dc2626', fontSize: 11 }}>{selectedCustomer.currentDebt.toLocaleString()} đ</BaseText>
+                </BaseText>
+              </View>
+            </View>
+          </View>
+        </View>
+      )}
+
+      {/* Search Input */}
+      <View style={[styles.searchBar, { marginHorizontal: spacing.md, marginTop: 12, marginBottom: 12 }]}>
+        <Ionicons name="search" size={18} color="#94a3b8" style={{ marginRight: 8 }} />
+        <TextInput
+          placeholder="Tìm theo tên sản phẩm hoặc mã SKU..."
+          value={searchQuery}
+          onChangeText={setSearchQuery}
+          style={styles.searchInput}
+        />
+        {searchQuery.length > 0 && (
+          <TouchableOpacity onPress={() => setSearchQuery('')}>
+            <Ionicons name="close-circle" size={18} color="#94a3b8" />
+          </TouchableOpacity>
+        )}
+      </View>
+
+      {/* No category tabs needed */}
+
+      {/* Main product Catalog */}
+      <View style={{ flex: 1, paddingBottom: cart.length > 0 ? 80 : 0 }}>
+        {loading ? (
+          <View style={styles.center}>
+            <ActivityIndicator size="large" color={colors.primary} />
+          </View>
+        ) : filteredProducts.length === 0 ? (
+          <View style={styles.center}>
+            <Ionicons name="cube" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
+            <BaseText variant="body" color="textSecondary">
+              Không tìm thấy sản phẩm nào
+            </BaseText>
+          </View>
+        ) : (
+          <FlatList
+            data={filteredProducts}
+            keyExtractor={(item) => item._id}
+            renderItem={renderProductItem}
+            contentContainerStyle={{ paddingHorizontal: spacing.md, paddingBottom: 20 }}
+            refreshControl={
+              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+            }
+          />
+        )}
+
+        {/* Product Pagination Bar */}
+        {!loading && prodTotalPages > 1 && (
+          <View style={styles.compactPageContainer}>
+            <TouchableOpacity
+              disabled={prodPage === 1}
+              onPress={() => loadProducts(prodPage - 1)}
+              style={[styles.compactPageBtn, prodPage === 1 && styles.compactPageBtnDisabled]}
+            >
+              <Ionicons name="chevron-back" size={14} color={prodPage === 1 ? '#cbd5e1' : colors.primary} />
+              <BaseText variant="caption" style={{ color: prodPage === 1 ? '#cbd5e1' : colors.primary, fontWeight: 'bold', marginLeft: 2 }}>
+                Trang trước
+              </BaseText>
+            </TouchableOpacity>
+
+            <BaseText variant="caption" style={styles.compactPageInfo}>
+              Trang {prodPage} / {prodTotalPages}
+            </BaseText>
+
+            <TouchableOpacity
+              disabled={prodPage === prodTotalPages}
+              onPress={() => loadProducts(prodPage + 1)}
+              style={[styles.compactPageBtn, prodPage === prodTotalPages && styles.compactPageBtnDisabled]}
+            >
+              <BaseText variant="caption" style={{ color: prodPage === prodTotalPages ? '#cbd5e1' : colors.primary, fontWeight: 'bold', marginRight: 2 }}>
+                Trang sau
+              </BaseText>
+              <Ionicons name="chevron-forward" size={14} color={prodPage === prodTotalPages ? '#cbd5e1' : colors.primary} />
+            </TouchableOpacity>
+          </View>
+        )}
+      </View>
+
+      {/* Sticky Bottom Bar */}
+      {cart.length > 0 && (
+        <View style={[styles.bottomBar, { borderTopColor: colors.border }]}>
+          <View style={styles.bottomBarLeft}>
+            <BaseText variant="caption" color="textSecondary">TỔNG TẠM TÍNH</BaseText>
+            <BaseText variant="body" style={[styles.totalText, { color: colors.error }]}>
+              {totalItemsAmount.toLocaleString()} đ
+            </BaseText>
+            <BaseText variant="caption" color="textSecondary">
+              ({cart.reduce((sum, i) => sum + i.quantity, 0)} sản phẩm)
+            </BaseText>
+          </View>
+          <TouchableOpacity
+            onPress={() => setCheckoutModalVisible(true)}
+            style={[styles.checkoutBtn, { backgroundColor: colors.primary, borderRadius: borderRadius.sm }]}
+          >
+            <BaseText variant="body" style={{ color: '#fff', fontWeight: 'bold' }}>
+              THANH TOÁN
+            </BaseText>
+            <Ionicons name="arrow-forward" size={18} color="#fff" style={{ marginLeft: 6 }} />
+          </TouchableOpacity>
+        </View>
+      )}
+
+      {/* ==================== SELECT WAREHOUSE MODAL ==================== */}
+      <Modal visible={warehouseModalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg }]}>
+            <View style={styles.modalHeader}>
+              <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 15 }}>Chọn kho xuất hàng</BaseText>
+              <TouchableOpacity onPress={() => setWarehouseModalVisible(false)}>
+                <Ionicons name="close" size={20} color="#334155" />
+              </TouchableOpacity>
+            </View>
+            <View style={styles.modalSearch}>
+              <Ionicons name="search" size={16} color="#94a3b8" style={{ marginRight: 8 }} />
+              <TextInput
+                placeholder="Tìm kho..."
+                value={whSearchQuery}
+                onChangeText={setWhSearchQuery}
+                style={{ flex: 1, fontSize: 12.5 }}
+              />
+            </View>
+            <FlatList
+              data={filteredWarehouses}
+              keyExtractor={(item) => item._id}
+              renderItem={({ item }) => (
+                <TouchableOpacity
+                  onPress={() => handleSelectWarehouse(item)}
+                  style={[styles.modalItem, { borderBottomColor: colors.border }]}
+                >
+                  <View style={{ flex: 1 }}>
+                    <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 13 }}>{item.name}</BaseText>
+                    {item.address && <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5 }}>{item.address}</BaseText>}
+                  </View>
+                  {selectedWarehouse?._id === item._id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
+                </TouchableOpacity>
+              )}
+              contentContainerStyle={{ padding: spacing.md }}
+            />
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== SELECT CUSTOMER MODAL ==================== */}
+      <Modal visible={customerModalVisible} animationType="slide" transparent>
+        <View style={styles.modalOverlay}>
+          <View style={[styles.modalContent, { borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg }]}>
+            {showCreateCust ? (
+              // Inline New Customer Creation Form
+              <View style={{ flex: 1 }}>
+                <View style={styles.modalHeader}>
+                  <TouchableOpacity onPress={() => setShowCreateCust(false)} style={{ marginRight: 12 }}>
+                    <Ionicons name="arrow-back" size={20} color="#334155" />
+                  </TouchableOpacity>
+                  <BaseText variant="body" style={{ fontWeight: 'bold', flex: 1, fontSize: 15 }}>Tạo khách hàng mới</BaseText>
+                  <TouchableOpacity onPress={() => { setShowCreateCust(false); setCustomerModalVisible(false); }}>
+                    <Ionicons name="close" size={20} color="#334155" />
+                  </TouchableOpacity>
+                </View>
+
+                <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 60 }}>
+                  <BaseText variant="caption" style={{ fontWeight: 'bold', color: colors.primary, marginBottom: spacing.sm }}>
+                    Nhập thông tin khách hàng mới:
+                  </BaseText>
+
+                  {/* Customer Name */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 4 }}>
+                    Tên khách hàng (*)
+                  </BaseText>
+                  <TextInput
+                    placeholder="Ví dụ: Đại lý Minh Quân"
+                    value={newCustName}
+                    onChangeText={setNewCustName}
+                    style={[styles.modalInput, { borderColor: colors.border, borderRadius: borderRadius.sm }]}
+                  />
+
+                  {/* Customer Phone */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 4, marginTop: spacing.sm }}>
+                    Số điện thoại (*)
+                  </BaseText>
+                  <TextInput
+                    placeholder="Ví dụ: 0988xxxxxx"
+                    value={newCustPhone}
+                    onChangeText={setNewCustPhone}
+                    keyboardType="phone-pad"
+                    style={[styles.modalInput, { borderColor: colors.border, borderRadius: borderRadius.sm }]}
+                  />
+
+                  {/* Customer Address */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 4, marginTop: spacing.sm }}>
+                    Địa chỉ (*)
+                  </BaseText>
+                  <TextInput
+                    placeholder="Ví dụ: 789 Nguyễn Trãi, Q5, HCM"
+                    value={newCustAddress}
+                    onChangeText={setNewCustAddress}
+                    style={[styles.modalInput, { borderColor: colors.border, borderRadius: borderRadius.sm }]}
+                  />
+
+                  {/* Customer Type Segmented Selector */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 6, marginTop: spacing.sm }}>
+                    Phân loại khách hàng (*)
+                  </BaseText>
+                  <View style={styles.segmentedRow}>
+                    {(['RETAILER', 'AGENT', 'DISTRIBUTOR', 'RETAIL_CHAIN'] as const).map(t => {
+                      const label = t === 'RETAILER' ? 'Bán lẻ' : t === 'AGENT' ? 'Đại lý' : t === 'DISTRIBUTOR' ? 'NPP' : 'Chuỗi';
+                      const active = newCustType === t;
+                      return (
+                        <TouchableOpacity
+                          key={t}
+                          onPress={() => setNewCustType(t)}
+                          style={[
+                            styles.segmentedBtn,
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary }
+                          ]}
+                        >
+                          <BaseText variant="caption" style={{ color: active ? '#fff' : '#64748b', fontWeight: 'bold' }}>
+                            {label}
+                          </BaseText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* Customer Region Segmented Selector */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 6, marginTop: spacing.sm }}>
+                    Khu vực
+                  </BaseText>
+                  <View style={styles.segmentedRow}>
+                    {['Miền Nam', 'Miền Trung', 'Miền Bắc'].map(r => {
+                      const active = newCustRegion === r;
+                      return (
+                        <TouchableOpacity
+                          key={r}
+                          onPress={() => setNewCustRegion(r)}
+                          style={[
+                            styles.segmentedBtn,
+                            active && { backgroundColor: colors.primary, borderColor: colors.primary }
+                          ]}
+                        >
+                          <BaseText variant="caption" style={{ color: active ? '#fff' : '#64748b', fontWeight: 'bold' }}>
+                            {r}
+                          </BaseText>
+                        </TouchableOpacity>
+                      );
+                    })}
+                  </View>
+
+                  {/* Credit Limit Input */}
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '600', marginBottom: 4, marginTop: spacing.sm }}>
+                    Hạn mức tín dụng (đ)
+                  </BaseText>
+                  <TextInput
+                    placeholder="Ví dụ: 20000000"
+                    value={newCustCreditLimit}
+                    onChangeText={setNewCustCreditLimit}
+                    keyboardType="numeric"
+                    style={[styles.modalInput, { borderColor: colors.border, borderRadius: borderRadius.sm }]}
+                  />
+
+                  {/* Save Button */}
+                  <TouchableOpacity
+                    onPress={handleSaveAndSelectNewCustomer}
+                    disabled={custSubmitLoading}
+                    style={[styles.modalSubmitBtn, { backgroundColor: colors.primary, borderRadius: borderRadius.sm, marginTop: spacing.lg }]}
+                  >
+                    {custSubmitLoading ? (
+                      <ActivityIndicator size="small" color="#fff" />
+                    ) : (
+                      <BaseText variant="body" style={{ color: '#fff', fontWeight: 'bold' }}>
+                        LƯU & CHỌN KHÁCH HÀNG
+                      </BaseText>
+                    )}
+                  </TouchableOpacity>
+                </ScrollView>
+              </View>
+            ) : (
+              // Customer Selection Search List
+              <View style={{ flex: 1 }}>
+                <View style={styles.modalHeader}>
+                  <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 15 }}>Chọn khách hàng</BaseText>
+                  <TouchableOpacity onPress={() => setCustomerModalVisible(false)}>
+                    <Ionicons name="close" size={20} color="#334155" />
+                  </TouchableOpacity>
+                </View>
+                <View style={styles.modalSearch}>
+                  <Ionicons name="search" size={16} color="#94a3b8" style={{ marginRight: 8 }} />
+                  <TextInput
+                    placeholder="Tìm khách hàng theo tên, mã, SĐT..."
+                    value={custSearchQuery}
+                    onChangeText={setCustSearchQuery}
+                    style={{ flex: 1, fontSize: 12.5 }}
+                  />
+                </View>
+
+                {/* Inline new customer button */}
+                <TouchableOpacity
+                  onPress={() => setShowCreateCust(true)}
+                  style={[styles.inlineCreateBtn, { borderColor: colors.primary }]}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="person-add-outline" size={15} color={colors.primary} style={{ marginRight: 6 }} />
+                  <BaseText variant="caption" style={{ color: colors.primary, fontWeight: 'bold', fontSize: 12 }}>
+                    Tạo khách hàng mới
+                  </BaseText>
+                </TouchableOpacity>
+
+                <FlatList
+                  data={filteredCustomers}
+                  keyExtractor={(item) => item._id}
+                  renderItem={({ item }) => (
+                    <TouchableOpacity
+                      onPress={() => handleSelectCustomer(item)}
+                      style={[styles.modalItem, { borderBottomColor: colors.border }]}
+                    >
+                      <View style={{ flex: 1 }}>
+                        <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 13 }}>{item.name}</BaseText>
+                        <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5 }}>SĐT: {item.phone} • Loại: {item.type}</BaseText>
+                      </View>
+                      {selectedCustomer?._id === item._id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
+                    </TouchableOpacity>
+                  )}
+                  contentContainerStyle={{ padding: spacing.md }}
+                />
+              </View>
+            )}
+          </View>
+        </View>
+      </Modal>
+
+      {/* ==================== CHECKOUT SHEET / FORM MODAL ==================== */}
+      <Modal visible={checkoutModalVisible} animationType="slide">
+        <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
+          {/* Custom Header (Dome shape) */}
+          <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
+            <TouchableOpacity onPress={() => setCheckoutModalVisible(false)} style={styles.headerBackBtn}>
+              <Ionicons name="close" size={24} color="#fff" />
+            </TouchableOpacity>
+            <BaseText variant="h2" style={styles.headerTitle}>
+              Hoàn tất thanh toán đơn
+            </BaseText>
+            <View style={{ width: 40 }} />
+          </View>
+
+          <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 120 }}>
+            {/* Stage 1: Warehouse & Customer summary */}
+            <BaseCard style={[styles.formSection, { marginBottom: spacing.md }]}>
+              <BaseText variant="body" style={[styles.sectionTitle, { color: colors.primary }]}>
+                1. Thông tin kho & khách hàng
+              </BaseText>
+              
+              <View style={styles.infoField}>
+                <BaseText variant="caption" color="textSecondary">Kho xuất hàng</BaseText>
+                <BaseText variant="body" style={{ fontWeight: 'bold' }}>{selectedWarehouse?.name}</BaseText>
+              </View>
+
+              <View style={[styles.infoField, { marginTop: spacing.sm }]}>
+                <BaseText variant="caption" color="textSecondary">Khách hàng nhận hàng</BaseText>
+                <BaseText variant="body" style={{ fontWeight: 'bold' }}>
+                  {selectedCustomer ? selectedCustomer.name : 'Chưa chọn khách hàng'}
+                </BaseText>
+                {selectedCustomer && (
+                  <>
+                    <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2 }} numberOfLines={1}>
+                      SĐT: {selectedCustomer.phone}{selectedCustomer.address ? ` • Địa chỉ: ${selectedCustomer.address}` : ''}
+                    </BaseText>
+                    <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2 }}>
+                      Hạn mức: {selectedCustomer.creditLimit.toLocaleString()} đ • Công nợ: {selectedCustomer.currentDebt.toLocaleString()} đ
+                    </BaseText>
+                  </>
+                )}
+              </View>
+            </BaseCard>
+
+            {/* Stage 2: Selected items review */}
+            <BaseCard style={[styles.formSection, { marginBottom: spacing.md }]}>
+              <BaseText variant="body" style={[styles.sectionTitle, { color: colors.primary }]}>
+                2. Mặt hàng đã chọn ({cart.length})
+              </BaseText>
+
+              {cart.map(item => {
+                const stock = inventoryMap[item.productId] || 0;
+                const productDoc = products.find(p => p._id === item.productId);
+                const imageSource = productDoc?.images && productDoc.images.length > 0 
+                  ? { uri: getProductImageUrl(productDoc.images[0]) } 
+                  : require('../assets/icons/icon.png');
+
+                return (
+                  <View key={item.productId} style={[styles.reviewItemCard, { borderBottomColor: colors.border }]}>
+                    {/* Top row: Image, Name, Trash */}
+                    <View style={styles.reviewItemTopRow}>
+                      <Image
+                        source={imageSource}
+                        style={[styles.reviewItemImg, { borderRadius: borderRadius.sm }]}
+                        defaultSource={require('../assets/icons/icon.png')}
+                      />
+                      <View style={{ flex: 1, marginLeft: 8 }}>
+                        <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 12.5, lineHeight: 16 }} numberOfLines={2}>
+                          {item.name}
+                        </BaseText>
+                      </View>
+                      <TouchableOpacity
+                        onPress={() => setCart(cart.filter(c => c.productId !== item.productId))}
+                        style={styles.reviewItemDeleteBtn}
+                      >
+                        <Ionicons name="trash-outline" size={18} color={colors.error} />
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* Bottom row: Price Toggles on left, Inputs on right */}
+                    <View style={styles.reviewItemBottomRow}>
+                      {/* Left: Price Dropdown Selector */}
+                      <View style={styles.reviewItemPriceContainer}>
+                        <TouchableOpacity
+                          onPress={() => {
+                            Alert.alert(
+                              'Chọn đơn giá',
+                              'Chọn loại đơn giá áp dụng cho sản phẩm này:',
+                              [
+                                {
+                                  text: `Bán lẻ (${item.priceRetail.toLocaleString()} đ)`,
+                                  onPress: () => updateCartItemPriceType(item.productId, 'retail')
+                                },
+                                {
+                                  text: `Đại lý (${item.priceDistributor.toLocaleString()} đ)`,
+                                  onPress: () => updateCartItemPriceType(item.productId, 'distributor')
+                                },
+                                { text: 'Hủy bỏ', style: 'cancel' }
+                              ]
+                            );
+                          }}
+                          style={styles.priceSelectDropdown}
+                          activeOpacity={0.7}
+                        >
+                          <BaseText variant="caption" style={styles.priceSelectText}>
+                            {item.price === item.priceRetail ? 'Lẻ' : 'Sỉ'}: {item.price.toLocaleString()} đ
+                          </BaseText>
+                          <Ionicons name="chevron-down" size={10} color="#64748b" style={{ marginLeft: 4 }} />
+                        </TouchableOpacity>
+                      </View>
+
+                      {/* Right: Inputs */}
+                      <View style={styles.reviewItemInputsContainer}>
+                        <View style={styles.compactInputWrapper}>
+                          <BaseText variant="caption" color="textSecondary" style={styles.compactInputLabel}>SL</BaseText>
+                          <TextInput
+                            value={item.quantity.toString()}
+                            keyboardType="numeric"
+                            onChangeText={(v) => updateCartItemQty(item.productId, v)}
+                            style={styles.reviewInputQty}
+                          />
+                        </View>
+
+                        <View style={[styles.compactInputWrapper, { marginLeft: 8 }]}>
+                          <BaseText variant="caption" color="textSecondary" style={styles.compactInputLabel}>C.Khấu</BaseText>
+                          <TextInput
+                            value={item.discount.toString()}
+                            keyboardType="numeric"
+                            onChangeText={(v) => updateCartItemDiscount(item.productId, v)}
+                            style={styles.reviewInputDisc}
+                          />
+                        </View>
+                      </View>
+                    </View>
+                  </View>
+                );
+              })}
+            </BaseCard>
+
+            {/* Stage 3: Payment details */}
+            <BaseCard style={styles.formSection}>
+              <BaseText variant="body" style={[styles.sectionTitle, { color: colors.primary }]}>
+                3. Chi tiết tài chính & Thanh toán
+              </BaseText>
+
+              <TextInput
+                placeholder="Mã đơn hàng (Để trống để tự động sinh)"
+                value={orderNumber}
+                onChangeText={setOrderNumber}
+                style={styles.formInput}
+              />
+
+              <View style={[styles.paymentGrid, { marginTop: spacing.sm }]}>
+                <View style={{ flex: 1 }}>
+                  <BaseText variant="caption" color="textSecondary">Chiết khấu đơn (VND)</BaseText>
+                  <TextInput
+                    value={discountAmountStr}
+                    keyboardType="numeric"
+                    onChangeText={(v) => setDiscountAmountStr(formatVndInput(v))}
+                    onFocus={() => { if (discountAmountStr === '0') setDiscountAmountStr(''); }}
+                    onBlur={() => { if (discountAmountStr === '') setDiscountAmountStr('0'); }}
+                    style={styles.formInput}
+                  />
+                </View>
+
+                <View style={{ flex: 1, marginLeft: spacing.sm }}>
+                  <BaseText variant="caption" color="textSecondary">Khách trả trước (VND)</BaseText>
+                  <TextInput
+                    value={paidAmountStr}
+                    keyboardType="numeric"
+                    onChangeText={(v) => setPaidAmountStr(formatVndInput(v))}
+                    onFocus={() => { if (paidAmountStr === '0') setPaidAmountStr(''); }}
+                    onBlur={() => { if (paidAmountStr === '') setPaidAmountStr('0'); }}
+                    style={styles.formInput}
+                  />
+                </View>
+              </View>
+
+              <TextInput
+                placeholder="Ghi chú đơn hàng (Giao hàng, khuyến mãi, ...)"
+                value={notes}
+                onChangeText={setNotes}
+                multiline
+                numberOfLines={3}
+                style={[styles.formInput, { height: 60, textAlignVertical: 'top', marginTop: spacing.sm }]}
+              />
+
+              {/* Financial summary calculations */}
+              <View style={[styles.summaryCard, { marginTop: spacing.md, backgroundColor: '#f1f5f9' }]}>
+                <View style={styles.summaryRow}>
+                  <BaseText variant="body" color="textSecondary">Cộng tiền hàng:</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: 'bold' }}>{totalItemsAmount.toLocaleString()} đ</BaseText>
+                </View>
+                <View style={styles.summaryRow}>
+                  <BaseText variant="body" color="textSecondary">Chiết khấu đơn:</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: 'bold' }}>-{discountAmount.toLocaleString()} đ</BaseText>
+                </View>
+                <View style={[styles.summaryRow, { borderTopWidth: 1, borderTopColor: '#cbd5e1', paddingTop: spacing.xs, marginTop: spacing.xs }]}>
+                  <BaseText variant="body" style={{ fontWeight: 'bold' }}>PHẢI THANH TOÁN:</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: 'bold', color: colors.primary }}>
+                    {finalAmount.toLocaleString()} đ
+                  </BaseText>
+                </View>
+                <View style={styles.summaryRow}>
+                  <BaseText variant="body" color="textSecondary">Khách đã trả:</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: 'bold' }}>{paidAmount.toLocaleString()} đ</BaseText>
+                </View>
+                <View style={styles.summaryRow}>
+                  <BaseText variant="body" style={{ fontWeight: 'bold' }}>GHI NỢ CÔNG NỢ:</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: 'bold', color: colors.error }}>
+                    {remainingDebt.toLocaleString()} đ
+                  </BaseText>
+                </View>
+              </View>
+
+              {/* Real-time credit limit alerts inside the checkout form */}
+              {isOverCreditLimit() && (
+                <View style={[styles.creditWarnCard, { marginTop: spacing.md, padding: 12 }]}>
+                  <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: 8 }}>
+                    <Ionicons name="warning" size={20} color="#dc2626" style={{ marginRight: 6 }} />
+                    <BaseText variant="body" style={{ fontWeight: 'bold', color: '#991b1b', fontSize: 13 }}>
+                      CẢNH BÁO VƯỢT HẠN MỨC CÔNG NỢ
+                    </BaseText>
+                  </View>
+
+                  <BaseText variant="caption" style={{ color: '#dc2626', marginBottom: 8, fontSize: 11 }}>
+                    Khách hàng {selectedCustomer?.name} sẽ bị vượt hạn mức công nợ sau khi hoàn thành đơn:
+                  </BaseText>
+
+                  <View style={{ backgroundColor: '#fff', borderRadius: 6, padding: 10, borderWidth: 1, borderColor: '#fca5a5' }}>
+                    <View style={styles.warnGridRow}>
+                      <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Nợ hiện tại:</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{selectedCustomer?.currentDebt.toLocaleString()} đ</BaseText>
+                    </View>
+                    <View style={[styles.warnGridRow, { marginTop: 4 }]}>
+                      <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Nợ phát sinh thêm:</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: '600', color: colors.primary, fontSize: 11 }}>+{remainingDebt.toLocaleString()} đ</BaseText>
+                    </View>
+                    
+                    <View style={{ height: 1, backgroundColor: '#fee2e2', marginVertical: 6 }} />
+                    
+                    <View style={styles.warnGridRow}>
+                      <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Hạn mức cho phép:</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{selectedCustomer?.creditLimit.toLocaleString()} đ</BaseText>
+                    </View>
+
+                    <View style={[styles.warnGridRow, { marginTop: 6, backgroundColor: '#fef2f2', padding: 6, borderRadius: 4 }]}>
+                      <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#991b1b', fontSize: 11 }}>VƯỢT HẠN MỨC:</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#dc2626', fontSize: 11 }}>
+                        {(selectedCustomer!.currentDebt + remainingDebt - selectedCustomer!.creditLimit).toLocaleString()} đ
+                      </BaseText>
+                    </View>
+                  </View>
+                </View>
+              )}
+            </BaseCard>
+          </ScrollView>
+
+          {/* Sticky Checkout Confirm Bar (Compact Version) */}
+          <View style={[styles.compactCheckoutBottomBar, { borderTopColor: colors.border }]}>
+            <View style={{ flex: 1 }}>
+              <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10 }}>GHI NỢ CÔNG NỢ</BaseText>
+              <BaseText variant="body" style={{ fontWeight: 'bold', color: colors.error, fontSize: 13 }}>
+                {remainingDebt.toLocaleString()} đ
+              </BaseText>
+            </View>
+            
+            {submitLoading ? (
+              <ActivityIndicator size="small" color={colors.primary} style={{ marginRight: 20 }} />
+            ) : (
+              <TouchableOpacity
+                onPress={handleCheckoutPress}
+                style={[styles.compactCheckoutBtn, { backgroundColor: colors.primary, borderRadius: borderRadius.sm }]}
+              >
+                <BaseText variant="caption" style={{ color: '#fff', fontWeight: 'bold', fontSize: 13 }}>
+                  TẠO ĐƠN & GỬI DUYỆT
+                </BaseText>
+              </TouchableOpacity>
+            )}
+          </View>
+        </View>
+      </Modal>
+    </View>
+  );
+}
+
+const styles = StyleSheet.create({
+  container: {
+    flex: 1,
+  },
+  headerBar: {
+    height: 110,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 24,
+    borderBottomRightRadius: 24,
+    paddingTop: 20,
+    elevation: 6,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+  },
+  headerBackBtn: {
+    padding: 8,
+    marginLeft: -8,
+  },
+  headerTitle: {
+    color: '#fff',
+    fontWeight: 'bold',
+  },
+  selectorsBarContainer: {
+    flexDirection: 'row',
+    paddingHorizontal: 16,
+    paddingVertical: 6,
+    backgroundColor: '#f8fafc',
+  },
+  premiumSelector: {
+    flex: 1,
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    paddingHorizontal: 8,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    elevation: 1.5,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.03,
+    shadowRadius: 2,
+  },
+  selectorTextContent: {
+    flex: 1,
+    marginLeft: 6,
+  },
+  selectorLabel: {
+    fontSize: 8,
+    fontWeight: 'bold',
+    color: '#64748b',
+    letterSpacing: 0.3,
+  },
+  selectorValue: {
+    fontWeight: '700',
+    fontSize: 11.5,
+    color: '#1e293b',
+    marginTop: 1,
+  },
+  searchBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#fff',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    height: 40,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+  },
+  searchInput: {
+    flex: 1,
+    fontSize: 14,
+    color: '#334155',
+  },
+  categoryTab: {
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#e2e8f0',
+    justifyContent: 'center',
+    alignItems: 'center',
+  },
+  center: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  productCard: {
+    padding: 12,
+  },
+  productInfoRow: {
+    flexDirection: 'row',
+  },
+  productImage: {
+    width: 64,
+    height: 64,
+    backgroundColor: '#f1f5f9',
+  },
+  productMeta: {
+    flex: 1,
+    marginLeft: 12,
+    justifyContent: 'space-between',
+  },
+  productName: {
+    fontWeight: 'bold',
+    fontSize: 15,
+    color: '#1e293b',
+  },
+  priceGrid: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+  },
+  priceCol: {
+    flex: 0.48,
+    backgroundColor: '#f8fafc',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 6,
+    alignItems: 'center',
+  },
+  cardActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  qtyContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 16,
+    padding: 2,
+  },
+  qtyBtn: {
+    width: 28,
+    height: 28,
+    borderRadius: 14,
+    borderWidth: 1,
+    backgroundColor: '#fff',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  qtyText: {
+    marginHorizontal: 12,
+    fontWeight: 'bold',
+    minWidth: 20,
+    textAlign: 'center',
+  },
+  addBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 16,
+  },
+  creditBanner: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    marginHorizontal: 16,
+    marginTop: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+  },
+  bottomBar: {
+    position: 'absolute',
+    bottom: 0,
+    left: 0,
+    right: 0,
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    padding: 12,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  bottomBarLeft: {
+    flex: 1,
+  },
+  totalText: {
+    fontWeight: 'bold',
+    fontSize: 18,
+  },
+  checkoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 20,
+    paddingVertical: 12,
+    justifyContent: 'center',
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.5)',
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#fff',
+    maxHeight: SCREEN_HEIGHT * 0.85,
+    minHeight: SCREEN_HEIGHT * 0.6,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    padding: 12,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    borderBottomColor: '#e2e8f0',
+  },
+  modalSearch: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginHorizontal: 12,
+    marginVertical: 6,
+    paddingHorizontal: 10,
+    height: 34,
+    borderRadius: 6,
+    backgroundColor: '#f1f5f9',
+  },
+  modalItem: {
+    flexDirection: 'row',
+    paddingVertical: 8,
+    alignItems: 'center',
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  formSection: {
+    padding: 10,
+  },
+  sectionTitle: {
+    fontWeight: 'bold',
+    fontSize: 13.5,
+    marginBottom: 6,
+  },
+  infoField: {
+    marginBottom: 8,
+  },
+  switchModeRow: {
+    flexDirection: 'row',
+    marginVertical: 10,
+  },
+  modeToggleBtn: {
+    flex: 1,
+    paddingVertical: 6,
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 4,
+  },
+  customerSummaryCard: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+  },
+  formInput: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    fontSize: 12.5,
+    backgroundColor: '#fff',
+    color: '#334155',
+  },
+  dropdownGrid: {
+    flexDirection: 'row',
+    marginTop: 10,
+  },
+  gridSelector: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    padding: 8,
+    backgroundColor: '#fff',
+  },
+  reviewItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  reviewInputCol: {
+    width: 60,
+    alignItems: 'center',
+  },
+  reviewInputQty: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 4,
+    width: 48,
+    height: 32,
+    textAlign: 'center',
+    fontSize: 13,
+    backgroundColor: '#fff',
+    marginTop: 2,
+    paddingVertical: 0,
+  },
+  reviewInputDisc: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 4,
+    width: 64,
+    height: 32,
+    textAlign: 'center',
+    fontSize: 12,
+    backgroundColor: '#fff',
+    marginTop: 2,
+    paddingVertical: 0,
+  },
+  paymentGrid: {
+    flexDirection: 'row',
+  },
+  summaryCard: {
+    padding: 12,
+    borderRadius: 6,
+  },
+  summaryRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 2,
+  },
+  warnGridRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+  },
+  modalInput: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 8,
+    paddingHorizontal: 12,
+    paddingVertical: 10,
+    fontSize: 14,
+    backgroundColor: '#fff',
+    color: '#334155',
+  },
+  segmentedRow: {
+    flexDirection: 'row',
+    marginBottom: 8,
+  },
+  segmentedBtn: {
+    flex: 1,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginRight: 6,
+    backgroundColor: '#fff',
+  },
+  modalSubmitBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    borderRadius: 8,
+  },
+  inlineCreateBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginHorizontal: 12,
+    marginVertical: 4,
+    paddingVertical: 6,
+    borderWidth: 1,
+    borderStyle: 'dashed',
+    borderRadius: 6,
+    backgroundColor: '#fff',
+  },
+  compactProductRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 8,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+    backgroundColor: '#fff',
+    paddingHorizontal: 10,
+    borderRadius: 8,
+    marginVertical: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.02,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  compactProductImg: {
+    width: 48,
+    height: 48,
+    backgroundColor: '#f1f5f9',
+  },
+  compactProductDetails: {
+    flex: 1,
+    marginLeft: 10,
+    justifyContent: 'center',
+  },
+  compactProductName: {
+    fontWeight: 'bold',
+    fontSize: 13,
+    color: '#1e293b',
+  },
+  compactProductSku: {
+    fontSize: 10,
+    color: '#64748b',
+    marginTop: 2,
+  },
+  compactPriceRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginTop: 3,
+  },
+  compactPriceText: {
+    fontSize: 10.5,
+    color: '#64748b',
+  },
+  compactProductAction: {
+    alignItems: 'flex-end',
+    justifyContent: 'center',
+    minWidth: 70,
+  },
+  compactQtyContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 2,
+  },
+  compactQtyBtn: {
+    width: 24,
+    height: 24,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  compactQtyText: {
+    fontWeight: 'bold',
+    fontSize: 12,
+    minWidth: 18,
+    textAlign: 'center',
+    color: '#1e293b',
+  },
+  compactAddBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 8,
+    paddingVertical: 4,
+    borderRadius: 6,
+    minWidth: 55,
+  },
+  compactPageContainer: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    paddingHorizontal: 16,
+    paddingVertical: 8,
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  compactPageBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 10,
+    paddingVertical: 5,
+    borderRadius: 6,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    backgroundColor: '#fff',
+  },
+  compactPageBtnDisabled: {
+    borderColor: '#e2e8f0',
+    backgroundColor: '#f8fafc',
+  },
+  compactPageInfo: {
+    fontWeight: '700',
+    color: '#475569',
+  },
+  priceSelectDropdown: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    height: 32,
+    backgroundColor: '#f8fafc',
+  },
+  priceSelectText: {
+    fontSize: 11,
+    fontWeight: 'bold',
+    color: '#334155',
+  },
+  compactModalHeaderBar: {
+    height: 54,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 16,
+    elevation: 3,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.1,
+    shadowRadius: 2,
+  },
+  compactCheckoutBottomBar: {
+    backgroundColor: '#fff',
+    borderTopWidth: 1,
+    paddingHorizontal: 12,
+    paddingVertical: 8,
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    elevation: 10,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -2 },
+    shadowOpacity: 0.1,
+    shadowRadius: 4,
+  },
+  compactCheckoutBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 8,
+    justifyContent: 'center',
+  },
+  reviewItemImg: {
+    width: 40,
+    height: 40,
+    backgroundColor: '#f1f5f9',
+    marginRight: 4,
+  },
+  reviewItemCard: {
+    paddingVertical: 10,
+    borderBottomWidth: StyleSheet.hairlineWidth,
+  },
+  reviewItemTopRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  reviewItemDeleteBtn: {
+    padding: 6,
+    marginLeft: 8,
+  },
+  reviewItemBottomRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  reviewItemPriceContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    flex: 1,
+  },
+  reviewItemInputsContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  compactInputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  compactInputLabel: {
+    fontSize: 10.5,
+    marginRight: 4,
+    color: '#64748b',
+  },
+  creditWarnCard: {
+    backgroundColor: '#fef2f2',
+    borderWidth: 1,
+    borderColor: '#fca5a5',
+    borderRadius: 8,
+    padding: 12,
+    marginHorizontal: 16,
+    marginTop: 10,
+  },
+  creditWarnRow: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+  },
+  creditWarnTitle: {
+    fontWeight: 'bold',
+    color: '#991b1b',
+    fontSize: 13,
+  },
+  creditWarnSubtitle: {
+    color: '#dc2626',
+    fontWeight: 'bold',
+    fontSize: 11.5,
+    marginTop: 2,
+  },
+});
