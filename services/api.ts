@@ -53,11 +53,15 @@ api.interceptors.request.use(
       config.headers['ngrok-skip-browser-warning'] = 'true';
       config.headers['bypass-tunnel-reminder'] = 'true'; // Bypasses localtunnel warning screen
     }
-    console.log(`[API REQUEST] ${config.method?.toUpperCase()} ${config.baseURL}${config.url}`);
+    if (__DEV__ && !config.url?.endsWith('/auth/me')) {
+      console.log(`[API REQUEST] ${config.method?.toUpperCase()} ${config.url}`);
+    }
     return config;
   },
   (error: AxiosError) => {
-    console.error(`[API REQUEST ERROR]`, error);
+    if (__DEV__) {
+      console.error(`[API REQUEST ERROR]`, error.message);
+    }
     return Promise.reject(error);
   }
 );
@@ -65,7 +69,9 @@ api.interceptors.request.use(
 // Response interceptor: automatically decrypt if encrypted, handle token refreshes
 api.interceptors.response.use(
   (response) => {
-    console.log(`[API RESPONSE SUCCESS] ${response.status} from ${response.config.url}`);
+    if (__DEV__ && !response.config.url?.endsWith('/auth/me')) {
+      console.log(`[API RESPONSE SUCCESS] ${response.status} from ${response.config.url}`);
+    }
     // Automatically decrypt payload if backend returned encrypted payload
     if (response.data && response.data.isEncrypted && typeof response.data.payload === 'string') {
       const decrypted = decryptPayload(response.data.payload);
@@ -77,18 +83,12 @@ api.interceptors.response.use(
   },
   async (error) => {
     const originalRequest = error.config;
-    console.error(`[API ERROR DETAILS] message: ${error.message}, code: ${error.code}`);
-    if (error.request) {
-      console.error(`[API ERROR REQUEST] Native request info present. ReadyState: ${error.request.readyState}, Status: ${error.request.status}`);
-    } else {
-      console.error(`[API ERROR NO REQUEST] No request object on error.`);
-    }
-
-    console.error(`[API RESPONSE ERROR] Status ${error.response?.status} from ${originalRequest?.url}`, error.response?.data);
 
     // Handle 401 Unauthorized errors (token expired or invalidated by newer session)
     if (error.response?.status === 401) {
-      console.warn('Session invalidated or token expired, logging out user...');
+      if (__DEV__) {
+        console.warn('Session invalidated or token expired, logging out user...');
+      }
       await removeToken();
       
       // Hiển thị thông báo hết hạn phiên
@@ -103,9 +103,15 @@ api.interceptors.response.use(
         const { useAuthStore } = require('../store/auth.store');
         useAuthStore.setState({ user: null, isAuthenticated: false });
       } catch (err) {
-        console.error('Failed to update auth store:', err);
+        if (__DEV__) {
+          console.error('Failed to update auth store:', err);
+        }
       }
       return Promise.reject(error);
+    }
+
+    if (__DEV__) {
+      console.error(`[API RESPONSE ERROR] Status ${error.response?.status} from ${originalRequest?.url}`, error.message);
     }
 
     return Promise.reject(error);

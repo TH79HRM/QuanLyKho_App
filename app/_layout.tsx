@@ -11,6 +11,15 @@ import { useRouter } from 'expo-router';
 import { useAuthStore } from '../store/auth.store';
 import api from '../services/api';
 
+// Vô hiệu hóa console logs khi chạy production để tăng tốc hiệu năng ứng dụng
+if (!__DEV__) {
+  console.log = () => {};
+  console.error = () => {};
+  console.warn = () => {};
+  console.info = () => {};
+  console.debug = () => {};
+}
+
 export default function RootLayout() {
   const { paperTheme } = useTheme();
   const router = useRouter();
