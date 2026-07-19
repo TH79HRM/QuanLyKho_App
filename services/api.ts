@@ -1,6 +1,7 @@
 import axios, { AxiosError, InternalAxiosRequestConfig } from 'axios';
 // @ts-ignore
 import CryptoJS from 'crypto-js';
+import Toast from 'react-native-toast-message';
 import { API_URL } from '../src/config/env';
 import { getToken, saveToken, removeToken } from '../utils/storage';
 
@@ -85,28 +86,26 @@ api.interceptors.response.use(
 
     console.error(`[API RESPONSE ERROR] Status ${error.response?.status} from ${originalRequest?.url}`, error.response?.data);
 
-    // Handle 401 Unauthorized errors (token expired)
-    if (error.response?.status === 401 && !originalRequest._retry) {
-      originalRequest._retry = true;
+    // Handle 401 Unauthorized errors (token expired or invalidated by newer session)
+    if (error.response?.status === 401) {
+      console.warn('Session invalidated or token expired, logging out user...');
+      await removeToken();
+      
+      // Hiển thị thông báo hết hạn phiên
+      Toast.show({
+        type: 'error',
+        text1: 'Phiên đăng nhập hết hạn',
+        text2: 'Tài khoản đã đăng nhập ở thiết bị khác hoặc phiên hết hạn.',
+        visibilityTime: 4000
+      });
 
       try {
-        const { refreshToken } = await getToken();
-        if (refreshToken) {
-          const newAccessToken = 'mock_new_access_token';
-          const newRefreshToken = refreshToken;
-
-          await saveToken(newAccessToken, newRefreshToken);
-          if (originalRequest.headers) {
-            originalRequest.headers.Authorization = `Bearer ${newAccessToken}`;
-            originalRequest.headers['x-decrypt-payload'] = 'true';
-          }
-          console.log(`[API RETRY] Retrying ${originalRequest.url}`);
-          return api(originalRequest);
-        }
-      } catch (refreshError) {
-        await removeToken();
-        return Promise.reject(refreshError);
+        const { useAuthStore } = require('../store/auth.store');
+        useAuthStore.setState({ user: null, isAuthenticated: false });
+      } catch (err) {
+        console.error('Failed to update auth store:', err);
       }
+      return Promise.reject(error);
     }
 
     return Promise.reject(error);
