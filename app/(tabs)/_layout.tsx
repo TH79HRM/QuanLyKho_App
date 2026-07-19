@@ -211,12 +211,16 @@ export default function TabLayout() {
             {/* Scrollable list items grouped logically */}
             <ScrollView contentContainerStyle={[styles.drawerScroll, { paddingBottom: 48 + insets.bottom }]} showsVerticalScrollIndicator={false}>
               
-              {/* QUẢN LÝ KINH DOANH */}
+               {/* QUẢN LÝ KINH DOANH */}
               {renderSectionHeader('QUẢN LÝ KINH DOANH')}
               {renderItemRow('ribbon-outline', 'KPI & Hoa hồng', () => navigateTo('/customers'))}
               {renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
               {renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
 
+              {/* QUẢN LÝ KHO */}
+              {renderSectionHeader('QUẢN LÝ KHO')}
+              {renderItemRow('cube-outline', 'Xem tồn kho', () => navigateTo('/inventory'))}
+              {renderItemRow('barcode-outline', 'Quét Barcode Kho', () => navigateTo('/barcode-scan'))}
 
               {/* CÁ NHÂN */}
               {renderSectionHeader('CÁ NHÂN')}

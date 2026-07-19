@@ -65,6 +65,7 @@ export default function RootLayout() {
           <Stack.Screen name="inventory" options={{ headerShown: false }} />
           <Stack.Screen name="profile" options={{ headerShown: false }} />
           <Stack.Screen name="create-order" options={{ headerShown: false }} />
+          <Stack.Screen name="barcode-scan" options={{ headerShown: false }} />
         </Stack>
         <Toast />
       </PaperProvider>
