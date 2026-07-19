@@ -81,6 +81,11 @@ export default function HomeScreen() {
   const [customAlertVisible, setCustomAlertVisible] = useState(false);
   const [selectedNotifForAlert, setSelectedNotifForAlert] = useState<any>(null);
 
+  // State Dữ liệu biểu đồ doanh thu Real-time
+  const [chartDataDaily, setChartDataDaily] = useState<any[]>([]);
+  const [chartDataWeekly, setChartDataWeekly] = useState<any[]>([]);
+  const [chartDataMonthly, setChartDataMonthly] = useState<any[]>([]);
+
   // Sắp xếp: Chưa đọc xếp lên đầu, đã đọc xếp xuống dưới cùng. Trong cùng nhóm sắp xếp theo thời gian mới nhất.
   const visibleNotifications = [...notifications].sort((a, b) => {
     if (a.unread && !b.unread) return -1;
@@ -147,66 +152,10 @@ export default function HomeScreen() {
     outputRange: ['-15deg', '15deg'],
   });
 
-  // Mock recent orders matching screenshot
-  const mockRecentOrders = [
-    { _id: '1', orderNumber: 'ORD-20260706-7980', customerName: 'Đại lý Khắc Tú', totalAmount: 210000, finalAmount: 210000, status: 'Đã duyệt', createdAt: '2026-07-06T20:53:00Z' },
-    { _id: '2', orderNumber: 'ORD-20260706-8576', customerName: 'Công ty Nhật Anh', totalAmount: 870000, finalAmount: 870000, status: 'Đã duyệt', createdAt: '2026-07-06T20:44:00Z' },
-    { _id: '3', orderNumber: 'ORD-20260706-9026', customerName: 'Đại lý Minh Thuận', totalAmount: 350000, finalAmount: 350000, status: 'Đã duyệt', createdAt: '2026-07-06T20:40:00Z' },
-    { _id: '4', orderNumber: 'ORD-20260706-2369', customerName: 'Công ty Cổ phần Đông Đô', totalAmount: 500000, finalAmount: 500000, status: 'Đã duyệt', createdAt: '2026-07-06T20:37:00Z' },
-    { _id: '5', orderNumber: 'ORD-20260706-3186', customerName: 'Đại lý Khắc Tú', totalAmount: 420000, finalAmount: 420000, status: 'Chờ duyệt', createdAt: '2026-07-06T20:36:00Z' },
-    { _id: '6', orderNumber: 'ORD-20260706-2567', customerName: 'Công ty Cổ phần Đông Đô', totalAmount: 35000, finalAmount: 35000, status: 'Chờ duyệt', createdAt: '2026-07-06T11:55:00Z' },
-    { _id: '7', orderNumber: 'ORD-20260705-2743', customerName: 'Khắc Chung', totalAmount: 42000, finalAmount: 42000, status: 'Chờ duyệt', createdAt: '2026-07-05T03:04:00Z' },
-    { _id: '8', orderNumber: 'ORD-20260705-8493', customerName: 'Khắc Chung', totalAmount: 50000, finalAmount: 50000, status: 'Chờ duyệt', createdAt: '2026-07-05T03:00:00Z' },
-    { _id: '9', orderNumber: 'ORD-20260705-4506', customerName: 'Đại lý Minh Thuận', totalAmount: 5250000, finalAmount: 5250000, status: 'Hoàn thành', createdAt: '2026-07-05T01:13:00Z' },
-    { _id: '10', orderNumber: 'ORD-20260705-9828', customerName: 'Đại lý Minh Thuận', totalAmount: 184000, finalAmount: 184000, status: 'Hoàn thành', createdAt: '2026-07-05T01:03:00Z' },
-  ];
 
-  const mockOrderDetailsData: Record<string, any> = {
-    '1': {
-      orderNumber: 'ORD-20260706-7980',
-      status: 'Đã duyệt',
-      paymentStatus: 'PAID',
-      warehouseId: { name: 'Kho Hà Nội', address: 'Hà Nội, Việt Nam' },
-      salesId: { fullName: 'Anh Tú', username: 'anhtu123', email: 'anhtu@gmail.com' },
-      customerId: {
-        name: 'Đại lý Khắc Tú',
-        code: 'DL-002',
-        phone: '0987654321',
-        address: '456 Nguyễn Huệ, Quận 1, TP HCM',
-      },
-      items: [
-        {
-          productId: { name: 'Nước mắm Chinsu cá hồi chai 500ml', sku: 'SP-CHINSU-GV02', unit: 'Chai' },
-          price: 42000,
-          quantity: 5,
-          discountAmount: 0,
-          subtotal: 210000,
-        }
-      ],
-      totalAmount: 210000,
-      discountAmount: 0,
-      finalAmount: 210000,
-      paidAmount: 210000,
-      remainingAmount: 0,
-      trackingLogs: [
-        {
-          status: 'Chờ duyệt xuất kho',
-          updatedBy: { fullName: 'Anh Tú', username: 'anhtu123' },
-          createdAt: '2026-07-06T20:53:00Z',
-          notes: 'Khởi tạo đơn hàng mới, chờ duyệt xuất kho.',
-        },
-        {
-          status: 'Đã duyệt đơn',
-          updatedBy: { fullName: 'Khắc Tú', username: 'khactu123' },
-          createdAt: '2026-07-06T20:53:00Z',
-          notes: 'Đã duyệt đơn hàng loạt.',
-        }
-      ]
-    }
-  };
 
   const getRecentOrdersList = () => {
-    const backendOrders = lists.recentOrders.map((o: any) => ({
+    return lists.recentOrders.map((o: any) => ({
       _id: o._id,
       orderNumber: o.orderNumber || `ORD-${o._id?.substring(18)}`,
       customerName: o.customerName || 'Khách vãng lai',
@@ -215,13 +164,6 @@ export default function HomeScreen() {
       status: o.status || 'PENDING',
       createdAt: o.createdAt || new Date().toISOString(),
     }));
-
-    if (backendOrders.length === 0) return mockRecentOrders;
-    if (backendOrders.length < 10) {
-      const needed = 10 - backendOrders.length;
-      return [...backendOrders, ...mockRecentOrders.slice(0, needed)];
-    }
-    return backendOrders.slice(0, 10);
   };
 
   const openOrderDetails = async (orderId: string) => {
@@ -229,25 +171,19 @@ export default function HomeScreen() {
     setDetailVisible(true);
     setDetailsLoading(true);
 
-    // Check if clicked order has mock details directly
-    if (mockOrderDetailsData[orderId]) {
-      setSelectedOrderDetails(mockOrderDetailsData[orderId]);
-      setDetailsLoading(false);
-      return;
-    }
-
     try {
       const response = await api.get(`/orders/${orderId}`);
       if (response.data.status === 'success') {
         const oData = response.data.data?.order || response.data.data || response.data.order;
         setSelectedOrderDetails(oData);
       } else {
-        setSelectedOrderDetails(mockOrderDetailsData['1']);
+        setSelectedOrderDetails(null);
+        Alert.alert('Lỗi', 'Không thể tải thông tin chi tiết đơn hàng.');
       }
     } catch (e) {
-      console.warn('Failed to fetch order details, using mock fallback:', e);
-      // Fallback to mock details of ORD-20260706-7980
-      setSelectedOrderDetails(mockOrderDetailsData['1']);
+      console.warn('Failed to fetch order details:', e);
+      setSelectedOrderDetails(null);
+      Alert.alert('Lỗi kết nối', 'Không thể kết nối đến máy chủ để tải đơn hàng.');
     } finally {
       setDetailsLoading(false);
     }
@@ -261,7 +197,7 @@ export default function HomeScreen() {
     { label: 'T4', revenue: 0, target: 0 },
     { label: 'T5', revenue: 0, target: 0 },
     { label: 'T6', revenue: 0, target: 0 },
-    { label: 'T7', revenue: 7598000, target: 0 },
+    { label: 'T7', revenue: 0, target: 0 },
     { label: 'T8', revenue: 0, target: 0 },
     { label: 'T9', revenue: 0, target: 0 },
     { label: 'T10', revenue: 0, target: 0 },
@@ -270,39 +206,46 @@ export default function HomeScreen() {
   ];
 
   const defaultWeeklyData = [
-    { label: 'W1', revenue: 0, target: 1000000 },
-    { label: 'W2', revenue: 1500000, target: 2000000 },
-    { label: 'W3', revenue: 5668000, target: 2000000 },
-    { label: 'W4', revenue: 420000, target: 1500000 },
-    { label: 'W5', revenue: 0, target: 1000000 },
+    { label: 'W1', revenue: 0, target: 0 },
+    { label: 'W2', revenue: 0, target: 0 },
+    { label: 'W3', revenue: 0, target: 0 },
+    { label: 'W4', revenue: 0, target: 0 },
+    { label: 'W5', revenue: 0, target: 0 },
   ];
 
   const defaultDailyData = [
-    { label: 'Th 2', revenue: 120000, target: 500000 },
-    { label: 'Th 3', revenue: 870000, target: 500000 },
-    { label: 'Th 4', revenue: 350000, target: 500000 },
-    { label: 'Th 5', revenue: 500000, target: 500000 },
-    { label: 'Th 6', revenue: 420000, target: 500000 },
-    { label: 'Th 7', revenue: 5250000, target: 1000000 },
-    { label: 'CN', revenue: 100000, target: 500000 },
+    { label: 'Th 2', revenue: 0, target: 0 },
+    { label: 'Th 3', revenue: 0, target: 0 },
+    { label: 'Th 4', revenue: 0, target: 0 },
+    { label: 'Th 5', revenue: 0, target: 0 },
+    { label: 'Th 6', revenue: 0, target: 0 },
+    { label: 'Th 7', revenue: 0, target: 0 },
+    { label: 'CN', revenue: 0, target: 0 },
   ];
 
   const getActiveChartData = () => {
+    const mapBackendToChart = (arr: any[]) => {
+      if (!arr || arr.length === 0) return [];
+      return arr.map(item => ({
+        label: item.month || item.label || '',
+        revenue: item.revenue || 0,
+        target: item.target || 0
+      }));
+    };
+
     switch (chartTimeframe) {
       case 'daily':
-        return lists.recentOrders && lists.recentOrders.length > 0 // We can map or mock dynamically
-          ? defaultDailyData
-          : defaultDailyData;
+        return chartDataDaily.length > 0 ? mapBackendToChart(chartDataDaily) : defaultDailyData;
       case 'weekly':
-        return defaultWeeklyData;
+        return chartDataWeekly.length > 0 ? mapBackendToChart(chartDataWeekly) : defaultWeeklyData;
       case 'monthly':
       default:
-        return defaultMonthlyData;
+        return chartDataMonthly.length > 0 ? mapBackendToChart(chartDataMonthly) : defaultMonthlyData;
     }
   };
 
   const formatCurrency = (val: number) => {
-    return 'đ ' + (val || 0).toLocaleString('vi-VN');
+    return (val || 0).toLocaleString('vi-VN') + ' đ';
   };
 
   const fetchDashboardData = async () => {
@@ -339,6 +282,10 @@ export default function HomeScreen() {
           overdueDebts: execData.overdueDebts || [],
           expiringBatchesList: execData.expiringBatchesList || [],
         });
+
+        setChartDataDaily(execData.chartDataDaily || []);
+        setChartDataWeekly(execData.chartDataWeekly || []);
+        setChartDataMonthly(execData.chartDataMonthly || []);
       }
       await fetchNotifications();
     } catch (error) {
@@ -881,50 +828,56 @@ export default function HomeScreen() {
           </View>
 
           {/* Table Rows */}
-          {getRecentOrdersList().map((order: any, idx: number) => {
-            const dateObj = new Date(order.createdAt);
-            const timeStr = dateObj.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-            const dateStr = dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
-            const formattedTime = `${timeStr} ${dateStr}`;
+          {getRecentOrdersList().length === 0 ? (
+            <View style={{ paddingVertical: 24, alignItems: 'center', justifyContent: 'center' }}>
+              <BaseText variant="caption" color="textSecondary">Chưa có đơn hàng nào gần đây</BaseText>
+            </View>
+          ) : (
+            getRecentOrdersList().map((order: any, idx: number) => {
+              const dateObj = new Date(order.createdAt);
+              const timeStr = dateObj.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
+              const dateStr = dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
+              const formattedTime = `${timeStr} ${dateStr}`;
 
-            return (
-              <TouchableOpacity
-                key={order._id || idx}
-                style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}
-                onPress={() => openOrderDetails(order._id)}
-                activeOpacity={0.7}
-              >
-                {/* Column 1: Mã đơn & Khách hàng (Stacked) */}
-                <View style={{ flex: 1.8 }}>
-                  <BaseText variant="caption" style={[styles.orderLinkText, { fontWeight: '800' }]} numberOfLines={1}>
-                    {order.orderNumber}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5, marginTop: 2 }} numberOfLines={1}>
-                    {order.customerName}
-                  </BaseText>
-                </View>
-
-                {/* Column 2: Trạng thái (Badge centered) */}
-                <View style={{ flex: 1.1, alignItems: 'center' }}>
-                  <View style={[styles.statusBadge, { backgroundColor: getOrderStatusColor(order.status) + '12', borderRadius: 6, borderWidth: 0.5, borderColor: getOrderStatusColor(order.status) + '30' }]}>
-                    <BaseText variant="caption" style={{ color: getOrderStatusColor(order.status), fontWeight: 'bold', fontSize: 9.5 }}>
-                      {order.status === 'PENDING' ? 'Chờ duyệt' : order.status === 'APPROVED' ? 'Đã duyệt' : order.status === 'COMPLETED' ? 'Hoàn thành' : order.status}
+              return (
+                <TouchableOpacity
+                  key={order._id || idx}
+                  style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}
+                  onPress={() => openOrderDetails(order._id)}
+                  activeOpacity={0.7}
+                >
+                  {/* Column 1: Mã đơn & Khách hàng (Stacked) */}
+                  <View style={{ flex: 1.8 }}>
+                    <BaseText variant="caption" style={[styles.orderLinkText, { fontWeight: '800' }]} numberOfLines={1}>
+                      {order.orderNumber}
+                    </BaseText>
+                    <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5, marginTop: 2 }} numberOfLines={1}>
+                      {order.customerName}
                     </BaseText>
                   </View>
-                </View>
 
-                {/* Column 3: Giá trị & Thời gian (Stacked right) */}
-                <View style={{ flex: 1.6, alignItems: 'flex-end' }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', fontSize: 11.5, color: colors.text }}>
-                    {formatCurrency(order.finalAmount)}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 2 }}>
-                    {formattedTime}
-                  </BaseText>
-                </View>
-              </TouchableOpacity>
-            );
-          })}
+                  {/* Column 2: Trạng thái (Badge centered) */}
+                  <View style={{ flex: 1.1, alignItems: 'center' }}>
+                    <View style={[styles.statusBadge, { backgroundColor: getOrderStatusColor(order.status) + '12', borderRadius: 6, borderWidth: 0.5, borderColor: getOrderStatusColor(order.status) + '30' }]}>
+                      <BaseText variant="caption" style={{ color: getOrderStatusColor(order.status), fontWeight: 'bold', fontSize: 9.5 }}>
+                        {order.status === 'PENDING' ? 'Chờ duyệt' : order.status === 'APPROVED' ? 'Đã duyệt' : order.status === 'COMPLETED' ? 'Hoàn thành' : order.status}
+                      </BaseText>
+                    </View>
+                  </View>
+
+                  {/* Column 3: Giá trị & Thời gian (Stacked right) */}
+                  <View style={{ flex: 1.6, alignItems: 'flex-end' }}>
+                    <BaseText variant="caption" style={{ fontWeight: '800', fontSize: 11.5, color: colors.text }}>
+                      {formatCurrency(order.finalAmount)}
+                    </BaseText>
+                    <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 2 }}>
+                      {formattedTime}
+                    </BaseText>
+                  </View>
+                </TouchableOpacity>
+              );
+            })
+          )}
         </BaseCard>
 
         {/* Full-screen Detailed Order View Modal (Giao diện đẳng cấp, hiện đại, màu sắc nổi bật) */}
@@ -1370,11 +1323,15 @@ export default function HomeScreen() {
               name: s.name || 'Nhân viên Sales',
               region: s.region || 'Toàn quốc',
               value: s.value || 0
-            })) : [
-              { name: 'Khắc Tú', region: 'Toàn quốc', value: 5668000 },
-              { name: 'Anh Tú', region: 'Toàn quốc', value: 1080000 },
-              { name: 'Nhật Anh', region: 'Toàn quốc', value: 850000 }
-            ];
+            })) : [];
+
+            if (salesData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu Sales trong tháng</BaseText>
+                </View>
+              );
+            }
 
             return salesData.slice(0, 5).map((sale: any, idx: number) => (
               <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
@@ -1419,11 +1376,15 @@ export default function HomeScreen() {
               category: p.category || 'Khác',
               revenue: p.revenue || 0,
               stock: p.stock || 0
-            })) : [
-              { name: 'Khoai tây chiên Pringles vị tự nhiên 107g', sku: '8936017364113', category: 'Bánh kẹo & Đồ ăn vặt', revenue: 4750000, stock: 8869 },
-              { name: 'Bia Tiger lon 330ml', sku: 'SP-TIGER-AL01', category: 'Bia & Đồ uống có cồn', revenue: 2100000, stock: 850 },
-              { name: 'Nước mắm Chinsu cá hồi chai 500ml', sku: 'SP-CHINSU-GV02', category: 'Gia vị & Nước chấm', revenue: 748000, stock: 8722 }
-            ];
+            })) : [];
+
+            if (productsData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu sản phẩm bán chạy</BaseText>
+                </View>
+              );
+            }
 
             return productsData.slice(0, 5).map((prod: any, idx: number) => (
               <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
@@ -1468,9 +1429,15 @@ export default function HomeScreen() {
               customerName: d.customerName || 'Khách hàng',
               limit: d.limit || 0,
               remainingAmount: d.remainingAmount || 0
-            })) : [
-              { customerName: 'Khắc Chung', limit: 100000, remainingAmount: 276000 }
-            ];
+            })) : [];
+
+            if (debtsData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Không có công nợ quá hạn</BaseText>
+                </View>
+              );
+            }
 
             return debtsData.map((debt: any, idx: number) => (
               <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0', paddingVertical: 10 }]}>
