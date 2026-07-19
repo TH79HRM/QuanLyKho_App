@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect } from 'react';
 import {
   View,
   StyleSheet,
@@ -18,6 +18,7 @@ import { zodResolver } from '@hookform/resolvers/zod';
 import * as z from 'zod';
 import Toast from 'react-native-toast-message';
 import { Ionicons } from '@expo/vector-icons';
+import AsyncStorage from '@react-native-async-storage/async-storage';
 
 import BaseInput from '../../components/ui/BaseInput';
 import BaseButton from '../../components/ui/BaseButton';
@@ -39,8 +40,9 @@ export default function LoginScreen() {
   const { colors } = useTheme();
   const [showPassword, setShowPassword] = useState(false);
   const [localLoading, setLocalLoading] = useState(false);
+  const [rememberMe, setRememberMe] = useState(false);
 
-  const { control, handleSubmit, formState: { errors } } = useForm<LoginFormData>({
+  const { control, handleSubmit, setValue, formState: { errors } } = useForm<LoginFormData>({
     resolver: zodResolver(loginSchema),
     defaultValues: {
       username: '',
@@ -48,9 +50,40 @@ export default function LoginScreen() {
     },
   });
 
+  // Load saved credentials if Remember Me was checked previously
+  useEffect(() => {
+    const loadSavedCredentials = async () => {
+      try {
+        const savedRemember = await AsyncStorage.getItem('REMEMBER_ME');
+        if (savedRemember === 'true') {
+          setRememberMe(true);
+          const savedUser = await AsyncStorage.getItem('SAVED_USERNAME');
+          const savedPass = await AsyncStorage.getItem('SAVED_PASSWORD');
+          if (savedUser) setValue('username', savedUser);
+          if (savedPass) setValue('password', savedPass);
+        }
+      } catch (err) {
+        console.warn('Lỗi đọc thông tin ghi nhớ mật khẩu:', err);
+      }
+    };
+    loadSavedCredentials();
+  }, [setValue]);
+
   const onSubmit = async (data: LoginFormData) => {
     setLocalLoading(true);
     try {
+      // Handle Remember Me persistence
+      if (rememberMe) {
+        await AsyncStorage.multiSet([
+          ['REMEMBER_ME', 'true'],
+          ['SAVED_USERNAME', data.username],
+          ['SAVED_PASSWORD', data.password],
+        ]);
+      } else {
+        await AsyncStorage.multiRemove(['SAVED_USERNAME', 'SAVED_PASSWORD']);
+        await AsyncStorage.setItem('REMEMBER_ME', 'false');
+      }
+
       await login(data.username, data.password);
       Toast.show({
         type: 'success',
@@ -139,15 +172,33 @@ export default function LoginScreen() {
                 )}
               />
 
-              {/* Forgot password option */}
-              <TouchableOpacity
-                style={styles.forgotPasswordContainer}
-                onPress={() => router.push('/(auth)/forgot-password')}
-              >
-                <BaseText variant="caption" style={[styles.forgotPasswordText, { color: colors.primary, fontWeight: '700' }]}>
-                  Quên mật khẩu?
-                </BaseText>
-              </TouchableOpacity>
+              {/* Options Row: Remember Me & Forgot Password */}
+              <View style={styles.optionsRow}>
+                <TouchableOpacity
+                  style={styles.rememberMeContainer}
+                  onPress={() => setRememberMe(!rememberMe)}
+                  activeOpacity={0.7}
+                >
+                  <Ionicons
+                    name={rememberMe ? 'checkbox' : 'square-outline'}
+                    size={20}
+                    color={rememberMe ? colors.primary : '#94A3B8'}
+                    style={{ marginRight: 6 }}
+                  />
+                  <BaseText variant="caption" style={[styles.rememberMeText, { color: colors.text }]}>
+                    Ghi nhớ mật khẩu
+                  </BaseText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  style={styles.forgotPasswordContainer}
+                  onPress={() => router.push('/(auth)/forgot-password')}
+                >
+                  <BaseText variant="caption" style={[styles.forgotPasswordText, { color: colors.primary, fontWeight: '700' }]}>
+                    Quên mật khẩu?
+                  </BaseText>
+                </TouchableOpacity>
+              </View>
 
               {/* Login Button */}
               <View style={styles.buttonContainer}>
@@ -209,13 +260,29 @@ const styles = StyleSheet.create({
   form: {
     width: '100%',
   },
-  forgotPasswordContainer: {
-    alignSelf: 'flex-end',
-    marginTop: 2,
+  optionsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginTop: 4,
     marginBottom: 24,
+    width: '100%',
+  },
+  rememberMeContainer: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 4,
+  },
+  rememberMeText: {
+    fontSize: 13,
+    fontWeight: '500',
+  },
+  forgotPasswordContainer: {
+    paddingVertical: 4,
   },
   forgotPasswordText: {
-    fontWeight: '500',
+    fontSize: 13,
+    fontWeight: '700',
   },
   buttonContainer: {
     width: '100%',
