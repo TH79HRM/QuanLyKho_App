@@ -18,6 +18,7 @@ import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import * as ImagePicker from 'expo-image-picker';
 
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BaseText from '../../components/ui/BaseText';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
@@ -46,6 +47,7 @@ export default function AttendanceScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
 
   /* ─── Clock ─── */
   const [now, setNow] = useState(new Date());
@@ -337,15 +339,32 @@ export default function AttendanceScreen() {
 
   return (
     <View style={S.root}>
-      {/* Navbar Header */}
-      <View style={S.navBar}>
-        <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
-          <Ionicons name="home-outline" size={24} color="#0f172a" />
-        </TouchableOpacity>
-        <BaseText style={S.navTitle}>Chấm công</BaseText>
-        <TouchableOpacity onPress={onRefresh} style={S.navBtn}>
-          <Ionicons name="refresh-outline" size={24} color="#0f172a" />
-        </TouchableOpacity>
+      {/* Curved Dome Header Banner (Mái vòm tự đổi màu Xanh/Đỏ) */}
+      <View
+        style={[
+          S.headerBanner,
+          {
+            backgroundColor: colors.primary,
+            paddingTop: Math.max(insets.top, 16),
+            paddingBottom: 18,
+            borderBottomLeftRadius: 24,
+            borderBottomRightRadius: 24,
+          },
+        ]}
+      >
+        <View style={S.headerRow}>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
+            <Ionicons name="home-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+
+          <BaseText variant="h2" style={S.headerTitleText}>
+            Chấm công
+          </BaseText>
+
+          <TouchableOpacity onPress={onRefresh} style={S.navBtn}>
+            <Ionicons name="refresh-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       <ScrollView
@@ -538,19 +557,25 @@ export default function AttendanceScreen() {
 
 const S = StyleSheet.create({
   root: { flex: 1, backgroundColor: '#ffffff' },
-  navBar: {
+  headerBanner: {
+    paddingHorizontal: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 48,
-    paddingBottom: 12,
-    paddingHorizontal: 16,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#f1f5f9',
-    backgroundColor: '#ffffff'
   },
-  navBtn: { padding: 4 },
-  navTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
+  headerTitleText: {
+    fontSize: 18,
+    fontWeight: '800',
+    color: '#FFFFFF',
+  },
+  navBtn: { padding: 6 },
 
   previewOverlay: {
     flex: 1,

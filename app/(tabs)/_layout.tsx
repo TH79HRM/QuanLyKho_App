@@ -39,7 +39,7 @@ export default function TabLayout() {
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
-  
+
   const [moreVisible, setMoreVisible] = useState(false);
   const slideAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current; // Start off-screen right
   const fadeAnim = useRef(new Animated.Value(0)).current; // Backdrop opacity
@@ -164,7 +164,7 @@ export default function TabLayout() {
         <Tabs.Screen
           name="more"
           options={{
-            title: t('tabs.more', 'Thêm'),
+            title: t('tabs.more', 'Xem thêm'),
             tabBarIcon: ({ color, focused }) => (
               <Ionicons name={focused ? 'ellipsis-horizontal' : 'ellipsis-horizontal-outline'} size={22} color={color} />
             ),
@@ -226,8 +226,8 @@ export default function TabLayout() {
 
             {/* Scrollable list items grouped logically */}
             <ScrollView contentContainerStyle={[styles.drawerScroll, { paddingBottom: 48 + insets.bottom }]} showsVerticalScrollIndicator={false}>
-              
-               {/* QUẢN LÝ KINH DOANH */}
+
+              {/* QUẢN LÝ KINH DOANH */}
               {renderSectionHeader('QUẢN LÝ KINH DOANH')}
               {renderItemRow('ribbon-outline', 'KPI & Hoa hồng', () => navigateTo('/customers'))}
               {renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
