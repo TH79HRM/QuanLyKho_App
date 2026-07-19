@@ -54,7 +54,7 @@ const getFullImageUrl = (imagePath: string | null | undefined) => {
   if (imagePath.startsWith('data:') || imagePath.startsWith('http://') || imagePath.startsWith('https://')) {
     return imagePath;
   }
-  const cleanBase = API_URL.replace(/\/+$/, '');
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
   const cleanPath = imagePath.replace(/^\/+/, '');
   return `${cleanBase}/${cleanPath}`;
 };

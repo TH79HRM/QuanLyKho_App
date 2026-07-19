@@ -585,6 +585,8 @@ const styles = StyleSheet.create({
   profileBox: {
     flexDirection: 'row',
     alignItems: 'center',
+    flex: 1,
+    marginLeft: 4,
   },
   avatarCircle: {
     width: 44,
