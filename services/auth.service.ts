@@ -7,6 +7,7 @@ export interface BackendUser {
   fullName: string;
   phone?: string;
   role: string;
+  avatarUrl?: string;
 }
 
 export interface BackendAuthResponse {
@@ -23,6 +24,8 @@ export interface User {
   name: string;
   email: string;
   role: string;
+  phone?: string;
+  avatarUrl?: string;
 }
 
 export interface AuthResponse {
@@ -50,6 +53,8 @@ export async function loginRequest(email: string, password: string): Promise<Aut
         name: user.fullName,
         email: user.email,
         role: user.role,
+        phone: user.phone,
+        avatarUrl: user.avatarUrl,
       },
       accessToken: token,
       refreshToken: token, // Backend uses a single token, map it to both
@@ -82,6 +87,8 @@ export async function registerRequest(name: string, email: string, password: str
       name: user.fullName,
       email: user.email,
       role: user.role,
+      phone: user.phone,
+      avatarUrl: user.avatarUrl,
     };
   } catch (error: any) {
     console.warn('Network registration call failed, falling back to mock registration', error);
@@ -102,6 +109,8 @@ export async function getMeRequest(): Promise<User> {
     name: user.fullName,
     email: user.email,
     role: user.role,
+    phone: user.phone,
+    avatarUrl: user.avatarUrl,
   };
 }
 

@@ -11,6 +11,8 @@ import {
   Modal,
   Alert,
   Image,
+  KeyboardAvoidingView,
+  Platform,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useRouter, useFocusEffect } from 'expo-router';
@@ -48,6 +50,7 @@ interface Order {
   finalAmount: number;
   status: string;
   createdAt: string;
+  paymentStatus?: string;
 }
 
 const mockOrders: Order[] = [
@@ -139,6 +142,39 @@ export default function OrdersScreen() {
     );
   };
 
+  // Complete order handler
+  const handleCompleteOrder = async () => {
+    if (!selectedOrderDetails) return;
+    Alert.alert(
+      'Xác nhận hoàn thành',
+      'Bạn có chắc chắn muốn hoàn thành đơn hàng này và xuất kho thực tế không?',
+      [
+        { text: 'Quay lại', style: 'cancel' },
+        {
+          text: 'Hoàn thành',
+          onPress: async () => {
+            try {
+              const orderId = selectedOrderDetails._id || selectedOrderDetails.id;
+              const res = await api.put(`/orders/${orderId}/complete`);
+              if (res.data?.status === 'success') {
+                Toast.show({
+                  type: 'success',
+                  text1: 'Thành công',
+                  text2: 'Đơn hàng đã hoàn thành xuất kho!'
+                });
+                viewOrderDetails(orderId);
+                fetchOrders(page);
+                fetchStats();
+              }
+            } catch (e: any) {
+              Alert.alert('Lỗi', e.response?.data?.message || 'Không thể hoàn thành đơn hàng.');
+            }
+          }
+        }
+      ]
+    );
+  };
+
   // Payment update actions
   const handleOpenPaymentUpdate = () => {
     if (!selectedOrderDetails) return;
@@ -190,7 +226,7 @@ export default function OrdersScreen() {
       setPaymentSubmitting(false);
     }
   };
-  
+
   // Pagination & Filter States
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
@@ -246,7 +282,7 @@ export default function OrdersScreen() {
       });
 
       const backendData = response.data?.data?.orders || [];
-      
+
       const formatDate = (isoStr: string) => {
         if (!isoStr) return 'N/A';
         const date = new Date(isoStr);
@@ -609,7 +645,7 @@ export default function OrdersScreen() {
         onPress={() => router.push('/create-order')}
         activeOpacity={0.85}
       >
-        <Ionicons name="add" size={28} color="#fff" />
+        <Ionicons name="add" size={22} color="#fff" />
       </TouchableOpacity>
 
       {/* Full-screen Detailed Order View Modal */}
@@ -648,7 +684,7 @@ export default function OrdersScreen() {
             </View>
           ) : (
             <ScrollView contentContainerStyle={[styles.detailScrollContent, { paddingBottom: 24 + insets.bottom }]} showsVerticalScrollIndicator={false}>
-              
+
               {/* Status and Payment Badge Cards */}
               <View style={styles.statusCardsRow}>
                 <View style={[styles.statusMiniCard, { borderLeftColor: getStatusColor(selectedOrderDetails.status).text }]}>
@@ -673,33 +709,31 @@ export default function OrdersScreen() {
               </View>
 
               {/* Warehouse & Creator Cards */}
-              <View style={styles.infoCardsGrid}>
-                <BaseCard style={[styles.detailCardPremium, { flex: 1, marginRight: 6 }]}>
-                  <View style={styles.detailCardHeaderRow}>
-                    <Ionicons name="business-outline" size={14} color={colors.primary} />
-                    <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>KHO XUẤT HÀNG</BaseText>
-                  </View>
-                  <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
-                    {selectedOrderDetails.warehouseId?.name || 'Kho Hà Nội'}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
-                    {selectedOrderDetails.warehouseId?.address || 'Hà Nội'}
-                  </BaseText>
-                </BaseCard>
+              <BaseCard style={styles.detailCardPremium}>
+                <View style={styles.detailCardHeaderRow}>
+                  <Ionicons name="business-outline" size={14} color={colors.primary} />
+                  <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>KHO XUẤT HÀNG</BaseText>
+                </View>
+                <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
+                  {selectedOrderDetails.warehouseId?.name || 'Kho Hà Nội'}
+                </BaseText>
+                <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
+                  {selectedOrderDetails.warehouseId?.address || 'Hà Nội'}
+                </BaseText>
+              </BaseCard>
 
-                <BaseCard style={[styles.detailCardPremium, { flex: 1, marginLeft: 6 }]}>
-                  <View style={styles.detailCardHeaderRow}>
-                    <Ionicons name="person-outline" size={14} color={colors.primary} />
-                    <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>NGƯỜI TẠO ĐƠN</BaseText>
-                  </View>
-                  <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
-                    {selectedOrderDetails.salesId?.fullName || 'Anh Tú'}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
-                    @{selectedOrderDetails.salesId?.username || 'anhtu123'}
-                  </BaseText>
-                </BaseCard>
-              </View>
+              <BaseCard style={styles.detailCardPremium}>
+                <View style={styles.detailCardHeaderRow}>
+                  <Ionicons name="person-outline" size={14} color={colors.primary} />
+                  <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>NGƯỜI TẠO ĐƠN</BaseText>
+                </View>
+                <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
+                  {selectedOrderDetails.salesId?.fullName || 'Anh Tú'}
+                </BaseText>
+                <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
+                  Email: {selectedOrderDetails.salesId?.email || 'N/A'} • Phone: {selectedOrderDetails.salesId?.phone || 'Chưa có'}
+                </BaseText>
+              </BaseCard>
 
               {/* Customer Information Card */}
               <BaseText variant="h3" style={styles.sectionHeaderTitlePremium}>
@@ -795,7 +829,7 @@ export default function OrdersScreen() {
                     >
                       <Ionicons name="chevron-back" size={14} color={itemPage === 1 ? '#cbd5e1' : colors.primary} />
                     </TouchableOpacity>
-                    
+
                     <BaseText variant="body" style={styles.itemPageInfoText}>
                       Trang {itemPage} / {Math.ceil(selectedOrderDetails.items.length / itemsPerPage)}
                     </BaseText>
@@ -844,9 +878,15 @@ export default function OrdersScreen() {
               <BaseCard style={[styles.detailCardPremium, { marginBottom: 16 }]}>
                 {selectedOrderDetails.trackingLogs && selectedOrderDetails.trackingLogs.length > 0 ? (
                   selectedOrderDetails.trackingLogs.map((log: any, index: number) => {
-                    const logDate = log.createdAt ? new Date(log.createdAt) : new Date();
-                    const logTime = logDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-                    const logDay = logDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                    const logDate = log.updatedAt ? new Date(log.updatedAt) : log.createdAt ? new Date(log.createdAt) : new Date();
+                    const hours = String(logDate.getHours()).padStart(2, '0');
+                    const minutes = String(logDate.getMinutes()).padStart(2, '0');
+                    const day = String(logDate.getDate()).padStart(2, '0');
+                    const month = String(logDate.getMonth() + 1).padStart(2, '0');
+                    const year = logDate.getFullYear();
+
+                    const logTime = `${hours}:${minutes}`;
+                    const logDay = `${day}/${month}/${year}`;
                     const isLast = index === selectedOrderDetails.trackingLogs.length - 1;
 
                     return (
@@ -904,6 +944,16 @@ export default function OrdersScreen() {
                     <BaseText style={styles.detailBtnText}>Thanh toán & Ghi chú</BaseText>
                   </TouchableOpacity>
                 )}
+
+                {/* {selectedOrderDetails.status === 'APPROVED' && selectedOrderDetails.paymentStatus === 'PAID' && (
+                  <TouchableOpacity
+                    onPress={handleCompleteOrder}
+                    style={[styles.detailBtnPremium, styles.btnSuccess, { borderRadius: borderRadius.sm }]}
+                  >
+                    <Ionicons name="checkmark-circle-outline" size={16} color="#fff" />
+                    <BaseText style={styles.detailBtnText}>Hoàn thành đơn</BaseText>
+                  </TouchableOpacity>
+                )} */}
               </View>
 
             </ScrollView>
@@ -919,98 +969,119 @@ export default function OrdersScreen() {
         onRequestClose={() => setPaymentModalVisible(false)}
       >
         <View style={styles.subModalContainer}>
-          <View style={styles.subModalContent}>
-            <View style={styles.subModalHeader}>
-              <BaseText variant="h2" style={styles.subModalTitle}>
-                Cập nhật Thanh toán & Ghi chú
-              </BaseText>
-              <TouchableOpacity onPress={() => setPaymentModalVisible(false)} style={styles.closeBtn}>
-                <Ionicons name="close" size={24} color="#64748b" />
-              </TouchableOpacity>
-            </View>
-
-            {selectedOrderDetails && (
-              <View style={styles.subModalBody}>
-                {/* Financial Information Box */}
-                <View style={styles.infoAlertBox}>
-                  <View style={styles.infoAlertRow}>
-                    <BaseText variant="body" style={styles.infoAlertLabel}>Giá trị đơn hàng:</BaseText>
-                    <BaseText variant="body" style={[styles.infoAlertVal, { fontWeight: 'bold' }]}>
-                      {formatCurrency(selectedOrderDetails.finalAmount)}
-                    </BaseText>
-                  </View>
-                  <View style={[styles.infoAlertRow, { marginTop: 4 }]}>
-                    <BaseText variant="body" style={styles.infoAlertLabel}>Đã trả trước đó:</BaseText>
-                    <BaseText variant="body" style={[styles.infoAlertVal, { color: '#10B981', fontWeight: 'bold' }]}>
-                      {formatCurrency(selectedOrderDetails.paidAmount)}
-                    </BaseText>
-                  </View>
-                  <View style={[styles.infoAlertRow, { marginTop: 6, borderTopWidth: 0.5, borderTopColor: '#86efac', paddingTop: 6 }]}>
-                    <BaseText variant="body" style={[styles.infoAlertLabel, { color: '#c62828' }]}>Nợ hiện tại:</BaseText>
-                    <BaseText variant="body" style={[styles.infoAlertVal, { color: '#c62828', fontWeight: 'bold' }]}>
-                      {formatCurrency(selectedOrderDetails.finalAmount - selectedOrderDetails.paidAmount)}
-                    </BaseText>
-                  </View>
-                </View>
-
-                {/* Input Payment Amount */}
-                <View style={styles.formGroup}>
-                  <BaseText variant="body" style={styles.formLabel}>
-                    * Số tiền khách thanh toán thêm lần này (VNĐ)
-                  </BaseText>
-                  <View style={styles.inputWithAppend}>
-                    <TextInput
-                      keyboardType="numeric"
-                      value={paymentAmountStr}
-                      onChangeText={(text) => setPaymentAmountStr(formatVndInput(text))}
-                      style={styles.inputControl}
-                      placeholder="Nhập số tiền trả thêm..."
-                    />
-                    <View style={styles.inputAppend}>
-                      <BaseText variant="body" style={styles.inputAppendText}>đ</BaseText>
-                    </View>
-                  </View>
-                </View>
-
-                {/* Input Notes */}
-                <View style={styles.formGroup}>
-                  <BaseText variant="body" style={styles.formLabel}>
-                    Ghi chú đơn hàng
-                  </BaseText>
-                  <TextInput
-                    multiline
-                    numberOfLines={3}
-                    value={paymentNotes}
-                    onChangeText={setPaymentNotes}
-                    style={[styles.inputControl, styles.textAreaControl]}
-                    placeholder="Nhập ghi chú hoặc lý do thay đổi..."
-                  />
-                </View>
+          <KeyboardAvoidingView
+            behavior={Platform.OS === 'ios' ? 'padding' : 'padding'}
+            style={{ width: '100%', alignItems: 'center' }}
+          >
+            <View style={styles.subModalContent}>
+              <View style={styles.subModalHeader}>
+                <BaseText variant="h2" style={styles.subModalTitle}>
+                  Cập nhật Thanh toán & Ghi chú
+                </BaseText>
+                <TouchableOpacity onPress={() => setPaymentModalVisible(false)} style={styles.closeBtn}>
+                  <Ionicons name="close" size={24} color="#64748b" />
+                </TouchableOpacity>
               </View>
-            )}
 
-            {/* Submodal Footer Actions */}
-            <View style={styles.subModalFooter}>
-              <TouchableOpacity
-                onPress={() => setPaymentModalVisible(false)}
-                style={[styles.footerBtn, styles.btnCancel, { borderRadius: borderRadius.sm }]}
-              >
-                <BaseText variant="body" style={{ color: '#475569', fontWeight: 'bold' }}>Hủy</BaseText>
-              </TouchableOpacity>
+              {selectedOrderDetails && (() => {
+                const enteredAmount = parseVndStr(paymentAmountStr);
+                const currentDebt = (selectedOrderDetails.finalAmount || 0) - (selectedOrderDetails.paidAmount || 0);
+                const remainingDebt = Math.max(0, currentDebt - enteredAmount);
+                return (
+                  <ScrollView
+                    style={{ maxHeight: 360 }}
+                    contentContainerStyle={styles.subModalBody}
+                    showsVerticalScrollIndicator={false}
+                    keyboardShouldPersistTaps="handled"
+                  >
+                    {/* Financial Information Box */}
+                    <View style={styles.infoAlertBox}>
+                      <View style={styles.infoAlertRow}>
+                        <BaseText variant="body" style={styles.infoAlertLabel}>Giá trị đơn hàng:</BaseText>
+                        <BaseText variant="body" style={[styles.infoAlertVal, { fontWeight: 'bold' }]}>
+                          {formatCurrency(selectedOrderDetails.finalAmount)}
+                        </BaseText>
+                      </View>
+                      <View style={[styles.infoAlertRow, { marginTop: 4 }]}>
+                        <BaseText variant="body" style={styles.infoAlertLabel}>Đã trả trước đó:</BaseText>
+                        <BaseText variant="body" style={[styles.infoAlertVal, { color: '#10B981', fontWeight: 'bold' }]}>
+                          {formatCurrency(selectedOrderDetails.paidAmount)}
+                        </BaseText>
+                      </View>
+                      <View style={[styles.infoAlertRow, { marginTop: 6, borderTopWidth: 0.5, borderTopColor: '#86efac', paddingTop: 6 }]}>
+                        <BaseText variant="body" style={[styles.infoAlertLabel, { color: '#c62828' }]}>Nợ hiện tại:</BaseText>
+                        <BaseText variant="body" style={[styles.infoAlertVal, { color: '#c62828', fontWeight: 'bold' }]}>
+                          {formatCurrency(currentDebt)}
+                        </BaseText>
+                      </View>
+                    </View>
 
-              <TouchableOpacity
-                disabled={paymentSubmitting}
-                onPress={handleSavePaymentUpdate}
-                style={[styles.footerBtn, styles.btnSubmit, { backgroundColor: colors.primary, borderRadius: borderRadius.sm }]}
-              >
-                {paymentSubmitting ? (
-                  <ActivityIndicator size="small" color="#fff" />
-                ) : (
-                  <BaseText variant="body" style={{ color: '#fff', fontWeight: 'bold' }}>Lưu thay đổi</BaseText>
-                )}
-              </TouchableOpacity>
+                    {/* Input Payment Amount */}
+                    <View style={styles.formGroup}>
+                      <BaseText variant="body" style={styles.formLabel}>
+                        * Số tiền khách thanh toán thêm lần này (VNĐ)
+                      </BaseText>
+                      <View style={styles.inputWithAppend}>
+                        <TextInput
+                          keyboardType="numeric"
+                          value={paymentAmountStr}
+                          onChangeText={(text) => setPaymentAmountStr(formatVndInput(text))}
+                          style={styles.inputControl}
+                          placeholder="Nhập số tiền trả thêm..."
+                        />
+                        <View style={styles.inputAppend}>
+                          <BaseText variant="body" style={styles.inputAppendText}>đ</BaseText>
+                        </View>
+                      </View>
+                      {/* Remaining debt text below input */}
+                      {enteredAmount > 0 && (
+                        <BaseText variant="caption" style={{ color: '#D32F2F', fontWeight: '800', marginTop: 6, fontSize: 11.5 }}>
+                          Nợ còn lại sau thanh toán: {formatCurrency(remainingDebt)}
+                        </BaseText>
+                      )}
+                    </View>
+
+                    {/* Input Notes */}
+                    <View style={styles.formGroup}>
+                      <BaseText variant="body" style={styles.formLabel}>
+                        Ghi chú đơn hàng
+                      </BaseText>
+                      <TextInput
+                        multiline
+                        numberOfLines={3}
+                        value={paymentNotes}
+                        onChangeText={setPaymentNotes}
+                        style={[styles.inputControl, styles.textAreaControl]}
+                        placeholder="Nhập ghi chú hoặc lý do thay đổi..."
+                      />
+                    </View>
+                  </ScrollView>
+                );
+              })()}
+
+              {/* Submodal Footer Actions */}
+              <View style={styles.subModalFooter}>
+                <TouchableOpacity
+                  onPress={() => setPaymentModalVisible(false)}
+                  style={[styles.footerBtn, styles.btnCancel, { borderRadius: borderRadius.sm }]}
+                >
+                  <BaseText variant="body" style={{ color: '#475569', fontWeight: '700', fontSize: 13 }}>Hủy</BaseText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  disabled={paymentSubmitting}
+                  onPress={handleSavePaymentUpdate}
+                  style={[styles.footerBtn, styles.btnSubmit, { backgroundColor: '#1B5E20', borderRadius: borderRadius.sm }]}
+                >
+                  {paymentSubmitting ? (
+                    <ActivityIndicator size="small" color="#fff" />
+                  ) : (
+                    <BaseText variant="body" style={{ color: '#fff', fontWeight: '700', fontSize: 13 }}>Lưu thay đổi</BaseText>
+                  )}
+                </TouchableOpacity>
+              </View>
             </View>
-          </View>
+          </KeyboardAvoidingView>
         </View>
       </Modal>
     </View>
@@ -1117,16 +1188,16 @@ const styles = StyleSheet.create({
     position: 'absolute',
     right: 16,
     bottom: 76, // Pushed up slightly so it doesn't block the pagination bar
-    width: 50,
-    height: 50,
-    borderRadius: 25,
+    width: 42,
+    height: 42,
+    borderRadius: 21,
     alignItems: 'center',
     justifyContent: 'center',
-    elevation: 5,
+    elevation: 4,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.25,
-    shadowRadius: 3,
+    shadowOpacity: 0.2,
+    shadowRadius: 2.5,
   },
   paginationRow: {
     flexDirection: 'row',
@@ -1431,7 +1502,7 @@ const styles = StyleSheet.create({
     backgroundColor: 'rgba(0, 0, 0, 0.5)',
     justifyContent: 'center',
     alignItems: 'center',
-    padding: 20,
+    paddingHorizontal: 20,
   },
   subModalContent: {
     width: '100%',
@@ -1544,21 +1615,22 @@ const styles = StyleSheet.create({
     justifyContent: 'flex-end',
     borderTopWidth: 0.5,
     borderTopColor: '#e2e8f0',
-    paddingTop: 12,
+    paddingTop: 10,
+    marginTop: 8,
   },
   footerBtn: {
-    paddingVertical: 8,
-    paddingHorizontal: 16,
+    paddingVertical: 6,
+    paddingHorizontal: 12,
     borderRadius: 6,
-    marginLeft: 10,
+    marginLeft: 8,
     alignItems: 'center',
     justifyContent: 'center',
-    minWidth: 80,
+    minWidth: 70,
   },
   btnCancel: {
     backgroundColor: '#e2e8f0',
   },
   btnSubmit: {
-    backgroundColor: '#10B981',
+    backgroundColor: '#1B5E20',
   },
 });

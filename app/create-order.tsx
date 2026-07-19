@@ -148,6 +148,17 @@ export default function CreateOrderScreen() {
   const [warehouseModalVisible, setWarehouseModalVisible] = useState(false);
   const [customerModalVisible, setCustomerModalVisible] = useState(false);
 
+  // Custom credit limit alert modal states
+  const [creditAlertVisible, setCreditAlertVisible] = useState(false);
+  const [creditAlertData, setCreditAlertData] = useState<{
+    customerName: string;
+    currentDebt: number;
+    remainingDebt: number;
+    projectedDebt: number;
+    creditLimit: number;
+    overAmt: number;
+  } | null>(null);
+
   // Search inside selection modals
   const [custSearchQuery, setCustSearchQuery] = useState('');
   const [whSearchQuery, setWhSearchQuery] = useState('');
@@ -525,20 +536,15 @@ export default function CreateOrderScreen() {
       const projectedDebt = currentDebt + remainingDebt;
       const overAmt = projectedDebt - creditLimit;
 
-      Alert.alert(
-        '⚠️ HẠN MỨC CÔNG NỢ VƯỢT QUÁ',
-        `Khách hàng ${selectedCustomer?.name} sẽ vượt hạn mức nợ:\n\n` +
-        `• Nợ hiện tại: ${currentDebt.toLocaleString()} đ\n` +
-        `• Nợ phát sinh: ${remainingDebt.toLocaleString()} đ\n` +
-        `• Nợ dự kiến: ${projectedDebt.toLocaleString()} đ\n` +
-        `• Hạn mức tối đa: ${creditLimit.toLocaleString()} đ\n` +
-        `• Vượt hạn mức: ${overAmt.toLocaleString()} đ\n\n` +
-        `Bạn có muốn tiếp tục tạo đơn hàng nợ vượt hạn mức này không?`,
-        [
-          { text: 'Hủy bỏ', style: 'cancel' },
-          { text: 'Vẫn tạo đơn', onPress: () => handleCreateOrder(true), style: 'destructive' }
-        ]
-      );
+      setCreditAlertData({
+        customerName: selectedCustomer?.name || '',
+        currentDebt,
+        remainingDebt,
+        projectedDebt,
+        creditLimit,
+        overAmt
+      });
+      setCreditAlertVisible(true);
       return;
     }
 
@@ -1337,6 +1343,73 @@ export default function CreateOrderScreen() {
           </View>
         </View>
       </Modal>
+
+      {/* ==================== CUSTOM CREDIT ALERT MODAL ==================== */}
+      <Modal visible={creditAlertVisible} animationType="fade" transparent>
+        <View style={styles.alertOverlay}>
+          <View style={styles.alertCard}>
+            <View style={styles.alertHeader}>
+              <Ionicons name="warning" size={22} color="#D97706" />
+              <BaseText style={styles.alertTitle}>HẠN MỨC CÔNG NỢ VƯỢT QUÁ</BaseText>
+            </View>
+
+            {creditAlertData && (
+              <View style={styles.alertBody}>
+                <BaseText style={styles.alertDesc}>
+                  Khách hàng <BaseText style={{ fontWeight: 'bold' }}>{creditAlertData.customerName}</BaseText> sẽ vượt hạn mức nợ:
+                </BaseText>
+
+                <View style={styles.debtGrid}>
+                  <View style={styles.debtRow}>
+                    <BaseText style={styles.debtLabel}>• Nợ hiện tại:</BaseText>
+                    <BaseText style={styles.debtValue}>{creditAlertData.currentDebt.toLocaleString()} đ</BaseText>
+                  </View>
+                  <View style={styles.debtRow}>
+                    <BaseText style={styles.debtLabel}>• Nợ phát sinh:</BaseText>
+                    <BaseText style={[styles.debtValue, { color: '#2563EB', fontWeight: 'bold' }]}>+{creditAlertData.remainingDebt.toLocaleString()} đ</BaseText>
+                  </View>
+                  <View style={[styles.debtRow, { borderBottomColor: '#cbd5e1', borderBottomWidth: 0.5, paddingBottom: 6 }]}>
+                    <BaseText style={styles.debtLabel}>• Nợ dự kiến:</BaseText>
+                    <BaseText style={[styles.debtValue, { fontWeight: '700' }]}>{creditAlertData.projectedDebt.toLocaleString()} đ</BaseText>
+                  </View>
+                  <View style={[styles.debtRow, { paddingTop: 6 }]}>
+                    <BaseText style={styles.debtLabel}>• Hạn mức tối đa:</BaseText>
+                    <BaseText style={[styles.debtValue, { fontWeight: '700' }]}>{creditAlertData.creditLimit.toLocaleString()} đ</BaseText>
+                  </View>
+                  <View style={styles.debtRow}>
+                    <BaseText style={[styles.debtLabel, { color: '#DC2626', fontWeight: 'bold' }]}>• Vượt hạn mức:</BaseText>
+                    <BaseText style={[styles.debtValue, { color: '#DC2626', fontWeight: 'bold', fontSize: 13.5 }]}>
+                      {creditAlertData.overAmt.toLocaleString()} đ
+                    </BaseText>
+                  </View>
+                </View>
+
+                <BaseText style={styles.alertPrompt}>
+                  Bạn có muốn tiếp tục tạo đơn hàng nợ vượt hạn mức này không?
+                </BaseText>
+              </View>
+            )}
+
+            <View style={styles.alertFooter}>
+              <TouchableOpacity
+                onPress={() => setCreditAlertVisible(false)}
+                style={[styles.alertButton, styles.alertBtnCancel]}
+              >
+                <BaseText style={styles.alertBtnTextCancel}>HỦY BỎ</BaseText>
+              </TouchableOpacity>
+              <TouchableOpacity
+                onPress={() => {
+                  setCreditAlertVisible(false);
+                  handleCreateOrder(true);
+                }}
+                style={[styles.alertButton, styles.alertBtnConfirm]}
+              >
+                <BaseText style={styles.alertBtnTextConfirm}>VẪN TẠO ĐƠN</BaseText>
+              </TouchableOpacity>
+            </View>
+          </View>
+        </View>
+      </Modal>
     </View>
   );
 }
@@ -1944,5 +2017,102 @@ const styles = StyleSheet.create({
     fontWeight: 'bold',
     fontSize: 11.5,
     marginTop: 2,
+  },
+  alertOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0,0,0,0.6)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  alertCard: {
+    backgroundColor: '#fff',
+    borderRadius: 14,
+    width: '100%',
+    maxWidth: 340,
+    padding: 20,
+    elevation: 5,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    marginBottom: 14,
+    gap: 8,
+  },
+  alertTitle: {
+    fontSize: 14,
+    fontWeight: '900',
+    color: '#D97706',
+    flex: 1,
+  },
+  alertBody: {
+    marginBottom: 20,
+  },
+  alertDesc: {
+    fontSize: 12.5,
+    color: '#334155',
+    lineHeight: 18,
+    marginBottom: 12,
+  },
+  debtGrid: {
+    backgroundColor: '#FFFBEB',
+    borderColor: '#FDE68A',
+    borderWidth: 1,
+    borderRadius: 10,
+    padding: 12,
+    marginBottom: 12,
+  },
+  debtRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginVertical: 3,
+  },
+  debtLabel: {
+    fontSize: 12,
+    color: '#475569',
+  },
+  debtValue: {
+    fontSize: 12,
+    color: '#1E293B',
+    textAlign: 'right',
+  },
+  alertPrompt: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E293B',
+    lineHeight: 18,
+  },
+  alertFooter: {
+    flexDirection: 'row',
+    justifyContent: 'flex-end',
+    gap: 10,
+  },
+  alertButton: {
+    paddingHorizontal: 16,
+    paddingVertical: 9,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    minWidth: 100,
+  },
+  alertBtnCancel: {
+    backgroundColor: '#F1F5F9',
+  },
+  alertBtnConfirm: {
+    backgroundColor: '#DC2626',
+  },
+  alertBtnTextCancel: {
+    color: '#475569',
+    fontSize: 12,
+    fontWeight: '700',
+  },
+  alertBtnTextConfirm: {
+    color: '#fff',
+    fontSize: 12,
+    fontWeight: '700',
   },
 });
