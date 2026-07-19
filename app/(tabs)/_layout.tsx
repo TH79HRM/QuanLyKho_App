@@ -8,6 +8,7 @@ import {
   Animated,
   Dimensions,
   Easing,
+  Image,
 } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -17,6 +18,17 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import BaseText from '../../components/ui/BaseText';
+import { API_URL } from '../../src/config/env';
+
+const getFullAvatarUrl = (path: string | null | undefined) => {
+  if (!path) return null;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+    return path;
+  }
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 const DRAWER_WIDTH = SCREEN_WIDTH * 0.80; // Sleek modern drawer width
@@ -192,11 +204,15 @@ export default function TabLayout() {
             {/* Header: User account details with soft colored background tint */}
             <View style={[styles.drawerHeader, { borderBottomColor: colors.border, backgroundColor: colors.primary + '0A' }]}>
               <View style={styles.profileRow}>
-                <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
-                  <BaseText variant="h2" style={{ color: '#FFFFFF', fontWeight: 'bold' }}>
-                    {user?.name?.charAt(0).toUpperCase() || 'N'}
-                  </BaseText>
-                </View>
+                {getFullAvatarUrl(user?.avatarUrl) ? (
+                  <Image source={{ uri: getFullAvatarUrl(user?.avatarUrl)! }} style={styles.avatarImage} />
+                ) : (
+                  <View style={[styles.avatar, { backgroundColor: colors.primary }]}>
+                    <BaseText variant="h2" style={{ color: '#FFFFFF', fontWeight: 'bold' }}>
+                      {user?.name?.charAt(0).toUpperCase() || 'N'}
+                    </BaseText>
+                  </View>
+                )}
                 <View style={styles.profileInfo}>
                   <BaseText variant="h3" style={styles.userName}>
                     {user?.name || 'Nhật Anh'}
@@ -278,6 +294,12 @@ const styles = StyleSheet.create({
     borderRadius: 23,
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  avatarImage: {
+    width: 46,
+    height: 46,
+    borderRadius: 23,
+    resizeMode: 'cover',
   },
   profileInfo: {
     marginLeft: 12,

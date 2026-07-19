@@ -8,6 +8,7 @@ import {
   RefreshControl,
   TextInput,
   Dimensions,
+  Image,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import Svg, { Circle } from 'react-native-svg';
@@ -18,6 +19,17 @@ import BaseCard from '../components/ui/BaseCard';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
+import { API_URL } from '../src/config/env';
+
+const getFullAvatarUrl = (path: string | null | undefined) => {
+  if (!path) return null;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+    return path;
+  }
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+};
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -232,11 +244,15 @@ export default function KPISalesScreen() {
             <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
           </TouchableOpacity>
           <View style={styles.profileBox}>
-            <View style={styles.avatarCircle}>
-              <BaseText variant="h2" style={{ color: colors.primary, fontWeight: '900', fontSize: 18 }}>
-                {user?.name?.charAt(0).toUpperCase() || 'A'}
-              </BaseText>
-            </View>
+            {getFullAvatarUrl(user?.avatarUrl) ? (
+              <Image source={{ uri: getFullAvatarUrl(user?.avatarUrl)! }} style={styles.avatarImage} />
+            ) : (
+              <View style={styles.avatarCircle}>
+                <BaseText variant="h2" style={{ color: colors.primary, fontWeight: '900', fontSize: 18 }}>
+                  {user?.name?.charAt(0).toUpperCase() || 'A'}
+                </BaseText>
+              </View>
+            )}
             <View style={{ marginLeft: 12 }}>
               <BaseText variant="caption" style={{ color: 'rgba(255, 255, 255, 0.75)', fontWeight: 'bold' }}>Xin chào,</BaseText>
               <BaseText variant="h3" style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 16 }}>
@@ -600,6 +616,14 @@ const styles = StyleSheet.create({
     shadowOpacity: 0.1,
     shadowRadius: 2,
     elevation: 3,
+  },
+  avatarImage: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: '#FFFFFF',
+    resizeMode: 'cover',
   },
   iconButton: {
     width: 38,

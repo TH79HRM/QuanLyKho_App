@@ -101,7 +101,8 @@ export default function CreateOrderScreen() {
   // Data states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
-  const [products, setProducts] = useState<Product[]>([]);
+  const [warehouseProducts, setWarehouseProducts] = useState<Product[]>([]);
+  const [categories, setCategories] = useState<Category[]>([]);
   const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
 
   // Loading states
@@ -111,6 +112,7 @@ export default function CreateOrderScreen() {
   // Selection states
   const [selectedWarehouse, setSelectedWarehouse] = useState<Warehouse | null>(null);
   const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+  const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Cart state
@@ -165,25 +167,65 @@ export default function CreateOrderScreen() {
 
   // Refresh & Pagination states
   const [refreshing, setRefreshing] = useState(false);
-  const [isMounted, setIsMounted] = useState(false);
   const [prodPage, setProdPage] = useState(1);
-  const [prodTotalPages, setProdTotalPages] = useState(1);
   const PROD_LIMIT = 20;
 
-  const loadProducts = async (page = 1, search = searchQuery) => {
+  const handlePageChange = (newPage: number) => {
+    setProdPage(newPage);
+  };
+
+  const handleSelectCategory = (catId: string) => {
+    setSelectedCategoryId(catId);
+    setProdPage(1);
+  };
+
+  // Fetch inventory and products for selected warehouse
+  const handleSelectWarehouse = async (wh: Warehouse) => {
+    setSelectedWarehouse(wh);
+    setWarehouseModalVisible(false);
+    setCart([]); // Clear cart when switching warehouses
+    setLoading(true);
+    setProdPage(1);
+
     try {
-      const res = await api.get('/products', {
-        params: {
-          page,
-          limit: PROD_LIMIT,
-          search: search.trim()
+      const invRes = await api.get(`/warehouses/${wh._id}/inventory`);
+      const invItems = invRes.data?.data?.inventory || [];
+
+      const stockMap: Record<string, number> = {};
+      const productMap: Record<string, Product> = {};
+
+      invItems.forEach((item: any) => {
+        const p = item.productId;
+        if (p && p._id) {
+          const pId = p._id.toString();
+          const avail = Math.max(0, (item.quantityActual || 0) - (item.quantityReserved || 0) - (item.quantityInTransit || 0));
+          stockMap[pId] = (stockMap[pId] || 0) + avail;
+
+          if (!productMap[pId]) {
+            const catId = typeof p.categoryId === 'object' && p.categoryId?._id ? p.categoryId._id : (p.categoryId || '');
+            productMap[pId] = {
+              _id: pId,
+              name: p.name,
+              sku: p.sku,
+              unit: p.unit || (p.unitId?.name || 'Cái'),
+              priceRetail: p.priceRetail || 0,
+              priceDistributor: p.priceDistributor || 0,
+              priceBase: p.priceBase || 0,
+              images: p.images || [],
+              categoryId: catId,
+            };
+          }
         }
       });
-      setProducts(res.data?.data?.products || []);
-      setProdPage(page);
-      setProdTotalPages(res.data?.data?.totalPages || 1);
+
+      setInventoryMap(stockMap);
+      setWarehouseProducts(Object.values(productMap));
     } catch (e) {
-      console.warn('Lỗi tải danh sách sản phẩm:', e);
+      console.warn('Lỗi lấy tồn kho chi tiết chi nhánh:', e);
+      setInventoryMap({});
+      setWarehouseProducts([]);
+    } finally {
+      setLoading(false);
     }
   };
 
@@ -194,30 +236,24 @@ export default function CreateOrderScreen() {
       setLoading(true);
     }
     try {
-      const [whRes, custRes, prodRes] = await Promise.all([
+      const [whRes, custRes, catRes] = await Promise.all([
         api.get('/warehouses'),
         api.get('/customers'),
-        api.get('/products', {
-          params: {
-            page: 1,
-            limit: PROD_LIMIT,
-            search: ''
-          }
-        }),
+        api.get('/categories').catch(() => null),
       ]);
 
       const whs = whRes.data?.data?.warehouses || [];
       setWarehouses(whs);
       setCustomers(custRes.data?.data?.customers || []);
-      
-      const prodData = prodRes.data?.data?.products || [];
-      setProducts(prodData);
-      setProdPage(1);
-      setProdTotalPages(prodRes.data?.data?.totalPages || 1);
+      setCategories(catRes?.data?.data?.categories || []);
 
-      // Default to first warehouse if available and not selected yet, or if refreshing
-      if (whs.length > 0 && (!selectedWarehouse || isRef)) {
-        handleSelectWarehouse(whs[0]);
+      // Automatically load inventory for selected warehouse or first warehouse
+      if (whs.length > 0) {
+        const targetWh = (selectedWarehouse && !isRef) ? selectedWarehouse : whs[0];
+        await handleSelectWarehouse(targetWh);
+      } else {
+        setWarehouseProducts([]);
+        setInventoryMap({});
       }
     } catch (e) {
       console.error('Lỗi tải dữ liệu khởi tạo tạo đơn:', e);
@@ -232,49 +268,14 @@ export default function CreateOrderScreen() {
     }
   };
 
-  // Initial Fetch
-  useEffect(() => {
-    loadData();
-  }, []);
-
-  // Debounced search for products only
-  useEffect(() => {
-    if (!isMounted) {
-      setIsMounted(true);
-      return;
-    }
-    const delayDebounce = setTimeout(() => {
-      setLoading(true);
-      loadProducts(1, searchQuery).finally(() => setLoading(false));
-    }, 450);
-
-    return () => clearTimeout(delayDebounce);
-  }, [searchQuery]);
-
   const onRefresh = () => {
     loadData(true);
   };
 
-  // Fetch inventory for selected warehouse
-  const handleSelectWarehouse = async (wh: Warehouse) => {
-    setSelectedWarehouse(wh);
-    setWarehouseModalVisible(false);
-    setCart([]); // Clear cart when switching warehouses
-    try {
-      const invRes = await api.get(`/warehouses/${wh._id}/inventory`);
-      const invItems = invRes.data?.data?.inventory || [];
-      const stockMap: Record<string, number> = {};
-      invItems.forEach((item: any) => {
-        if (item.productId?._id) {
-          stockMap[item.productId._id] = item.quantityAvailable || 0;
-        }
-      });
-      setInventoryMap(stockMap);
-    } catch (e) {
-      console.warn('Lỗi lấy tồn kho chi tiết chi nhánh:', e);
-      setInventoryMap({});
-    }
-  };
+  // Initial Fetch
+  useEffect(() => {
+    loadData();
+  }, []);
 
   // Select Customer and set default price tier
   const handleSelectCustomer = (cust: Customer) => {
@@ -551,10 +552,29 @@ export default function CreateOrderScreen() {
     handleCreateOrder(false);
   };
 
-  // Filtered lists
-  const filteredProducts = products.filter(p => {
-    return p.name.toLowerCase().includes(searchQuery.toLowerCase()) || p.sku.toLowerCase().includes(searchQuery.toLowerCase());
+  // Filter warehouse products by selected category and search query
+  const filteredProducts = warehouseProducts.filter(p => {
+    // 1. Category filter
+    if (selectedCategoryId !== 'ALL') {
+      const pCatId = typeof p.categoryId === 'string' ? p.categoryId : (p.categoryId as any)?._id;
+      if (pCatId !== selectedCategoryId) {
+        return false;
+      }
+    }
+    // 2. Search query filter
+    if (searchQuery.trim()) {
+      const query = searchQuery.trim().toLowerCase();
+      const matchName = p.name ? p.name.toLowerCase().includes(query) : false;
+      const matchSku = p.sku ? p.sku.toLowerCase().includes(query) : false;
+      if (!matchName && !matchSku) return false;
+    }
+    return true;
   });
+
+  // Pagination calculation for warehouse products
+  const prodTotal = filteredProducts.length;
+  const prodTotalPages = Math.ceil(prodTotal / PROD_LIMIT) || 1;
+  const paginatedProducts = filteredProducts.slice((prodPage - 1) * PROD_LIMIT, prodPage * PROD_LIMIT);
 
   const filteredCustomers = customers.filter(c =>
     c.name.toLowerCase().includes(custSearchQuery.toLowerCase()) ||
@@ -741,17 +761,82 @@ export default function CreateOrderScreen() {
         <TextInput
           placeholder="Tìm theo tên sản phẩm hoặc mã SKU..."
           value={searchQuery}
-          onChangeText={setSearchQuery}
+          onChangeText={(text) => {
+            setSearchQuery(text);
+            setProdPage(1);
+          }}
           style={styles.searchInput}
         />
         {searchQuery.length > 0 && (
-          <TouchableOpacity onPress={() => setSearchQuery('')}>
+          <TouchableOpacity onPress={() => {
+            setSearchQuery('');
+            setProdPage(1);
+          }}>
             <Ionicons name="close-circle" size={18} color="#94a3b8" />
           </TouchableOpacity>
         )}
       </View>
 
-      {/* No category tabs needed */}
+      {/* Shopee-style Compact Category Bar */}
+      <View style={styles.categoryBarWrapper}>
+        <ScrollView
+          horizontal
+          showsHorizontalScrollIndicator={false}
+          contentContainerStyle={styles.categoryScrollContent}
+        >
+          {/* "Tất cả" Chip */}
+          <TouchableOpacity
+            style={[
+              styles.categoryChip,
+              selectedCategoryId === 'ALL' && [styles.categoryChipActive, { backgroundColor: colors.primary }]
+            ]}
+            onPress={() => handleSelectCategory('ALL')}
+            activeOpacity={0.8}
+          >
+            <Ionicons
+              name="grid-outline"
+              size={13}
+              color={selectedCategoryId === 'ALL' ? '#FFFFFF' : colors.primary}
+              style={{ marginRight: 5 }}
+            />
+            <BaseText
+              variant="caption"
+              style={[
+                styles.categoryChipText,
+                selectedCategoryId === 'ALL' && styles.categoryChipTextActive
+              ]}
+            >
+              Tất cả
+            </BaseText>
+          </TouchableOpacity>
+
+          {/* Dynamic Categories Chips */}
+          {categories.map((cat) => {
+            const isActive = selectedCategoryId === cat._id;
+            return (
+              <TouchableOpacity
+                key={cat._id}
+                style={[
+                  styles.categoryChip,
+                  isActive && [styles.categoryChipActive, { backgroundColor: colors.primary }]
+                ]}
+                onPress={() => handleSelectCategory(cat._id)}
+                activeOpacity={0.8}
+              >
+                <BaseText
+                  variant="caption"
+                  style={[
+                    styles.categoryChipText,
+                    isActive && styles.categoryChipTextActive
+                  ]}
+                >
+                  {cat.name}
+                </BaseText>
+              </TouchableOpacity>
+            );
+          })}
+        </ScrollView>
+      </View>
 
       {/* Main product Catalog */}
       <View style={{ flex: 1, paddingBottom: cart.length > 0 ? 80 : 0 }}>
@@ -762,13 +847,15 @@ export default function CreateOrderScreen() {
         ) : filteredProducts.length === 0 ? (
           <View style={styles.center}>
             <Ionicons name="cube" size={48} color="#cbd5e1" style={{ marginBottom: 12 }} />
-            <BaseText variant="body" color="textSecondary">
-              Không tìm thấy sản phẩm nào
+            <BaseText variant="body" color="textSecondary" style={{ textAlign: 'center', paddingHorizontal: 20 }}>
+              {warehouseProducts.length === 0
+                ? `Kho ${selectedWarehouse?.name || ''} hiện chưa có sản phẩm nào trong kho.`
+                : 'Không tìm thấy sản phẩm nào phù hợp trong kho.'}
             </BaseText>
           </View>
         ) : (
           <FlatList
-            data={filteredProducts}
+            data={paginatedProducts}
             keyExtractor={(item) => item._id}
             renderItem={renderProductItem}
             contentContainerStyle={{ paddingHorizontal: spacing.md, paddingBottom: 20 }}
@@ -783,28 +870,37 @@ export default function CreateOrderScreen() {
           <View style={styles.compactPageContainer}>
             <TouchableOpacity
               disabled={prodPage === 1}
-              onPress={() => loadProducts(prodPage - 1)}
+              onPress={() => handlePageChange(prodPage - 1)}
               style={[styles.compactPageBtn, prodPage === 1 && styles.compactPageBtnDisabled]}
+              activeOpacity={0.7}
             >
-              <Ionicons name="chevron-back" size={14} color={prodPage === 1 ? '#cbd5e1' : colors.primary} />
-              <BaseText variant="caption" style={{ color: prodPage === 1 ? '#cbd5e1' : colors.primary, fontWeight: 'bold', marginLeft: 2 }}>
+              <Ionicons name="chevron-back" size={15} color={prodPage === 1 ? '#cbd5e1' : colors.primary} />
+              <BaseText variant="caption" style={{ color: prodPage === 1 ? '#cbd5e1' : colors.primary, fontWeight: '700', marginLeft: 3, fontSize: 12 }}>
                 Trang trước
               </BaseText>
             </TouchableOpacity>
 
-            <BaseText variant="caption" style={styles.compactPageInfo}>
-              Trang {prodPage} / {prodTotalPages}
-            </BaseText>
+            <View style={{ alignItems: 'center' }}>
+              <BaseText variant="caption" style={styles.compactPageInfo}>
+                Trang {prodPage} / {prodTotalPages}
+              </BaseText>
+              {prodTotal > 0 && (
+                <BaseText variant="caption" style={{ fontSize: 10, color: '#94a3b8', marginTop: 1 }}>
+                  Tổng {prodTotal} sản phẩm
+                </BaseText>
+              )}
+            </View>
 
             <TouchableOpacity
               disabled={prodPage === prodTotalPages}
-              onPress={() => loadProducts(prodPage + 1)}
+              onPress={() => handlePageChange(prodPage + 1)}
               style={[styles.compactPageBtn, prodPage === prodTotalPages && styles.compactPageBtnDisabled]}
+              activeOpacity={0.7}
             >
-              <BaseText variant="caption" style={{ color: prodPage === prodTotalPages ? '#cbd5e1' : colors.primary, fontWeight: 'bold', marginRight: 2 }}>
+              <BaseText variant="caption" style={{ color: prodPage === prodTotalPages ? '#cbd5e1' : colors.primary, fontWeight: '700', marginRight: 3, fontSize: 12 }}>
                 Trang sau
               </BaseText>
-              <Ionicons name="chevron-forward" size={14} color={prodPage === prodTotalPages ? '#cbd5e1' : colors.primary} />
+              <Ionicons name="chevron-forward" size={15} color={prodPage === prodTotalPages ? '#cbd5e1' : colors.primary} />
             </TouchableOpacity>
           </View>
         )}
@@ -1113,7 +1209,7 @@ export default function CreateOrderScreen() {
 
               {cart.map(item => {
                 const stock = inventoryMap[item.productId] || 0;
-                const productDoc = products.find(p => p._id === item.productId);
+                const productDoc = warehouseProducts.find(p => p._id === item.productId);
                 const imageSource = productDoc?.images && productDoc.images.length > 0 
                   ? { uri: getProductImageUrl(productDoc.images[0]) } 
                   : require('../assets/icons/icon.png');
@@ -1878,31 +1974,41 @@ const styles = StyleSheet.create({
   },
   compactPageContainer: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
     alignItems: 'center',
+    justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingVertical: 8,
-    backgroundColor: '#fff',
+    paddingVertical: 10,
+    backgroundColor: '#FFFFFF',
     borderTopWidth: 1,
-    borderTopColor: '#f1f5f9',
+    borderTopColor: '#F1F5F9',
+    marginHorizontal: 16,
+    borderRadius: 12,
+    marginTop: 6,
+    marginBottom: 8,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
   },
   compactPageBtn: {
     flexDirection: 'row',
     alignItems: 'center',
-    paddingHorizontal: 10,
-    paddingVertical: 5,
-    borderRadius: 6,
+    paddingHorizontal: 12,
+    paddingVertical: 6,
+    borderRadius: 8,
+    backgroundColor: '#F0FDF4',
     borderWidth: 1,
-    borderColor: '#e2e8f0',
-    backgroundColor: '#fff',
+    borderColor: '#DCFCE7',
   },
   compactPageBtnDisabled: {
-    borderColor: '#e2e8f0',
-    backgroundColor: '#f8fafc',
+    backgroundColor: '#F8FAFC',
+    borderColor: '#E2E8F0',
   },
   compactPageInfo: {
-    fontWeight: '700',
-    color: '#475569',
+    fontSize: 12,
+    fontWeight: '800',
+    color: '#1E293B',
   },
   priceSelectDropdown: {
     flexDirection: 'row',
@@ -2114,5 +2220,43 @@ const styles = StyleSheet.create({
     color: '#fff',
     fontSize: 12,
     fontWeight: '700',
+  },
+  categoryBarWrapper: {
+    marginBottom: 10,
+  },
+  categoryScrollContent: {
+    paddingHorizontal: 16,
+    alignItems: 'center',
+    gap: 8,
+  },
+  categoryChip: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    borderRadius: 20,
+    backgroundColor: '#FFFFFF',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 2,
+    elevation: 1,
+  },
+  categoryChipActive: {
+    borderColor: 'transparent',
+    shadowOpacity: 0.15,
+    shadowRadius: 4,
+    elevation: 3,
+  },
+  categoryChipText: {
+    fontSize: 12,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  categoryChipTextActive: {
+    color: '#FFFFFF',
+    fontWeight: '800',
   },
 });

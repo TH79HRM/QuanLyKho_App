@@ -356,8 +356,8 @@ export default function AttendanceScreen() {
         {/* Profile Card Block */}
         <View style={S.profileRow}>
           <View style={S.avatarContainer}>
-            {(user as any)?.avatar ? (
-              <Image source={{ uri: (user as any).avatar }} style={S.avatar} />
+            {getImageUrl((user as any)?.avatarUrl || (user as any)?.avatar) ? (
+              <Image source={{ uri: getImageUrl((user as any)?.avatarUrl || (user as any)?.avatar) }} style={S.avatar} />
             ) : (
               <Ionicons name="person-circle-sharp" size={60} color={colors.primary} />
             )}
