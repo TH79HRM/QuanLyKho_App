@@ -9,11 +9,15 @@ import {
   Dimensions,
   Modal,
   TouchableWithoutFeedback,
+  FlatList,
+  Alert,
+  Animated,
 } from 'react-native';
 import Svg, { Path, Defs, LinearGradient, Stop, Line, Circle, G } from 'react-native-svg';
 import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
+import { useRouter } from 'expo-router';
 
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
@@ -23,9 +27,10 @@ import api from '../../services/api';
 
 export default function HomeScreen() {
   const { t } = useTranslation();
+  const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
-  
+
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
@@ -66,6 +71,81 @@ export default function HomeScreen() {
   const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
   const [selectedOrderDetails, setSelectedOrderDetails] = useState<any>(null);
   const [detailsLoading, setDetailsLoading] = useState(false);
+
+  // State thông báo của bản thân
+  const [notifModalVisible, setNotifModalVisible] = useState(false);
+  const [visibleLimit, setVisibleLimit] = useState(10);
+  const [notifications, setNotifications] = useState<any[]>([]);
+
+  // State Hộp thoại thông báo tùy chỉnh thiết kế cao cấp
+  const [customAlertVisible, setCustomAlertVisible] = useState(false);
+  const [selectedNotifForAlert, setSelectedNotifForAlert] = useState<any>(null);
+
+  // Sắp xếp: Chưa đọc xếp lên đầu, đã đọc xếp xuống dưới cùng. Trong cùng nhóm sắp xếp theo thời gian mới nhất.
+  const visibleNotifications = [...notifications].sort((a, b) => {
+    if (a.unread && !b.unread) return -1;
+    if (!a.unread && b.unread) return 1;
+    const dateA = new Date(a.createdAt || 0).getTime();
+    const dateB = new Date(b.createdAt || 0).getTime();
+    return dateB - dateA;
+  });
+
+  const unreadCount = notifications.filter(n => n.unread).length;
+
+  const fetchNotifications = async () => {
+    try {
+      const response = await api.get('/notifications');
+      if (response.data.status === 'success') {
+        setNotifications(response.data.data);
+      }
+    } catch (e) {
+      console.warn('Failed to fetch notifications from database:', e);
+    }
+  };
+
+  const handleNotifClick = (notifItem: any) => {
+    setSelectedNotifForAlert(notifItem);
+    setCustomAlertVisible(true);
+  };
+
+  const handleMarkAllRead = async () => {
+    try {
+      await api.patch('/notifications/read-all');
+      setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
+    } catch (e) {
+      console.warn('Failed to mark all notifications as read in database:', e);
+    }
+  };
+
+  // Hiệu ứng chuông thông báo lắc lư
+  const shakeAnim = React.useRef(new Animated.Value(0)).current;
+
+  const startShake = () => {
+    Animated.sequence([
+      Animated.timing(shakeAnim, { toValue: 10, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: -10, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 8, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: -8, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 5, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: -5, duration: 80, useNativeDriver: true }),
+      Animated.timing(shakeAnim, { toValue: 0, duration: 80, useNativeDriver: true }),
+    ]).start();
+  };
+
+  useEffect(() => {
+    if (unreadCount > 0) {
+      startShake();
+      const interval = setInterval(() => {
+        startShake();
+      }, 4000);
+      return () => clearInterval(interval);
+    }
+  }, [unreadCount]);
+
+  const shakeRotate = shakeAnim.interpolate({
+    inputRange: [-10, 10],
+    outputRange: ['-15deg', '15deg'],
+  });
 
   // Mock recent orders matching screenshot
   const mockRecentOrders = [
@@ -148,7 +228,7 @@ export default function HomeScreen() {
     setSelectedOrderId(orderId);
     setDetailVisible(true);
     setDetailsLoading(true);
-    
+
     // Check if clicked order has mock details directly
     if (mockOrderDetailsData[orderId]) {
       setSelectedOrderDetails(mockOrderDetailsData[orderId]);
@@ -260,6 +340,7 @@ export default function HomeScreen() {
           expiringBatchesList: execData.expiringBatchesList || [],
         });
       }
+      await fetchNotifications();
     } catch (error) {
       console.warn('Failed to fetch dashboard data:', error);
       Toast.show({
@@ -323,22 +404,29 @@ export default function HomeScreen() {
             </View>
             <View style={styles.userDetails}>
               <BaseText variant="h2" style={styles.userName}>
-                Dashboard Điều Hành
+                Hệ thống T&H 79
               </BaseText>
               <BaseText variant="caption" style={styles.welcomeText}>
                 {user?.name || 'Nguyễn Văn Admin'} • {user?.role || 'CEO'}
               </BaseText>
             </View>
           </View>
-          <TouchableOpacity onPress={onRefresh} style={styles.refreshBtn}>
-            <Ionicons name="refresh-outline" size={22} color="#FFFFFF" />
+          <TouchableOpacity onPress={() => setNotifModalVisible(true)} style={styles.refreshBtn}>
+            <Animated.View style={{ transform: [{ rotate: shakeRotate }] }}>
+              <Ionicons name="notifications-outline" size={22} color="#FFFFFF" />
+            </Animated.View>
+            {unreadCount > 0 && (
+              <View style={styles.badgeContainer}>
+                <BaseText style={styles.badgeText}>{unreadCount}</BaseText>
+              </View>
+            )}
           </TouchableOpacity>
         </View>
       </View>
 
       {/* Main content body */}
       <View style={{ padding: spacing.md }}>
-        
+
         {/* Row of 4 KPI stats cards (2x2 Grid) */}
         <View style={styles.gridContainer}>
           {/* Card 1: Doanh số tháng */}
@@ -634,7 +722,7 @@ export default function HomeScreen() {
                     if (gridVal >= 1000000) label = `${(gridVal / 1000000).toFixed(0)}M`;
                     else if (gridVal >= 1000) label = `${(gridVal / 1000).toFixed(0)}K`;
                     else label = `${gridVal}`;
-                    
+
                     return (
                       <G key={index}>
                         <Line
@@ -660,7 +748,7 @@ export default function HomeScreen() {
                   })}
 
                   {/* Render Y-axis text labels as absolute overlay to avoid SVG text limits */}
-                  
+
                   {/* Target Plan Curve (dashed grey line) */}
                   <Path
                     d={targetPath}
@@ -846,7 +934,7 @@ export default function HomeScreen() {
           onRequestClose={() => setDetailVisible(false)}
         >
           <View style={[styles.detailModalContainer, { backgroundColor: '#F4F6F8' }]}>
-            
+
             {/* Premium Header Block */}
             <View style={[styles.detailModalHeaderPremium, { backgroundColor: colors.primary }]}>
               <View style={styles.headerLeftContainer}>
@@ -876,7 +964,7 @@ export default function HomeScreen() {
               </View>
             ) : (
               <ScrollView contentContainerStyle={styles.detailScrollContent} showsVerticalScrollIndicator={false}>
-                
+
                 {/* Status and Payment Badge Cards */}
                 <View style={styles.statusCardsRow}>
                   <View style={[styles.statusMiniCard, { borderLeftColor: getOrderStatusColor(selectedOrderDetails.status) }]}>
@@ -1080,12 +1168,195 @@ export default function HomeScreen() {
           </View>
         </Modal>
 
+        {/* ==================== NOTIFICATIONS MODAL ==================== */}
+        <Modal visible={notifModalVisible} animationType="slide" transparent>
+          <View style={styles.modalOverlay}>
+            <View style={[styles.modalContent, { borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg }]}>
+              <View style={styles.modalHeader}>
+                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                  <Ionicons name="notifications" size={20} color={colors.primary} style={{ marginRight: 6 }} />
+                  <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 15 }}>Thông báo của bản thân</BaseText>
+                </View>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
+                  {unreadCount > 0 && (
+                    <TouchableOpacity onPress={handleMarkAllRead}>
+                      <BaseText variant="caption" style={{ color: colors.primary, fontWeight: 'bold', fontSize: 11 }}>Đọc tất cả</BaseText>
+                    </TouchableOpacity>
+                  )}
+                  <TouchableOpacity onPress={() => setNotifModalVisible(false)}>
+                    <Ionicons name="close" size={20} color="#334155" />
+                  </TouchableOpacity>
+                </View>
+              </View>
+
+              {visibleNotifications.length === 0 ? (
+                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 }}>
+                  <Ionicons name="notifications-off-outline" size={48} color="#cbd5e1" style={{ marginBottom: 10 }} />
+                  <BaseText variant="body" color="textSecondary">Bạn không có thông báo nào</BaseText>
+                </View>
+              ) : (
+                <FlatList
+                  data={visibleNotifications.slice(0, visibleLimit)}
+                  keyExtractor={(item) => item._id}
+                  renderItem={({ item }) => {
+                    const getIcon = () => {
+                      switch (item.type) {
+                        case 'order': return { name: 'cart-outline', bg: '#e0f2fe', color: '#0284c7', border: '#3b82f6' };
+                        case 'warning': return { name: 'warning-outline', bg: '#fef3c7', color: '#d97706', border: '#f59e0b' };
+                        case 'kpi': return { name: 'trophy-outline', bg: '#f0fdf4', color: '#16a34a', border: '#10b981' };
+                        default: return { name: 'notifications-outline', bg: '#f1f5f9', color: '#475569', border: '#64748b' };
+                      }
+                    };
+                    const icon = getIcon();
+                    return (
+                      <TouchableOpacity
+                        onPress={() => handleNotifClick(item)}
+                        style={[
+                          styles.notifItem,
+                          { borderLeftColor: item.unread ? icon.border : '#E2E8F0' },
+                          !item.unread && { opacity: 0.62, backgroundColor: '#F8FAFC' }
+                        ]}
+                      >
+                        <View style={[styles.notifIconCircle, { backgroundColor: item.unread ? icon.bg : '#F1F5F9' }]}>
+                          <Ionicons name={icon.name as any} size={16} color={item.unread ? icon.color : '#94A3B8'} />
+                        </View>
+                        <View style={{ flex: 1, marginLeft: 10 }}>
+                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
+                            <BaseText variant="body" style={{ fontWeight: item.unread ? '800' : '600', color: '#1E293B', fontSize: 12.5 }}>
+                              {item.title}
+                            </BaseText>
+                            {item.unread && <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#EF4444' }} />}
+                          </View>
+                          <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 11, lineHeight: 14 }}>
+                            {item.body}
+                          </BaseText>
+                          <BaseText variant="caption" style={{ color: '#94A3B8', fontSize: 9.5, marginTop: 2 }}>
+                            {item.time}
+                          </BaseText>
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  }}
+                  ListFooterComponent={() => {
+                    if (visibleNotifications.length > visibleLimit) {
+                      return (
+                        <TouchableOpacity
+                          onPress={() => setVisibleLimit(prev => prev + 10)}
+                          style={styles.viewMoreBtn}
+                        >
+                          <BaseText style={styles.viewMoreText}>Xem thêm thông báo cũ ({visibleNotifications.length - visibleLimit})</BaseText>
+                          <Ionicons name="chevron-down" size={14} color={colors.primary} style={{ marginLeft: 4 }} />
+                        </TouchableOpacity>
+                      );
+                    }
+                    return null;
+                  }}
+                  contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
+                />
+              )}
+            </View>
+          </View>
+        </Modal>
+
+        {/* ==================== CUSTOM PREMIUM ALERT DIALOG ==================== */}
+        <Modal visible={customAlertVisible} transparent animationType="fade" onRequestClose={() => setCustomAlertVisible(false)}>
+          <View style={styles.customAlertOverlay}>
+            <TouchableWithoutFeedback onPress={() => setCustomAlertVisible(false)}>
+              <View style={StyleSheet.absoluteFillObject} />
+            </TouchableWithoutFeedback>
+            
+            <View style={styles.customAlertContent}>
+              {/* Header Icon based on Type */}
+              <View style={[styles.customAlertIconWrapper, {
+                backgroundColor:
+                  selectedNotifForAlert?.type === 'order' ? '#e0f2fe' :
+                  selectedNotifForAlert?.type === 'warning' ? '#fef3c7' :
+                  selectedNotifForAlert?.type === 'kpi' ? '#f0fdf4' : '#f1f5f9'
+              }]}>
+                <Ionicons
+                  name={
+                    selectedNotifForAlert?.type === 'order' ? 'cart' :
+                    selectedNotifForAlert?.type === 'warning' ? 'warning' :
+                    selectedNotifForAlert?.type === 'kpi' ? 'trophy' : 'notifications'
+                  }
+                  size={26}
+                  color={
+                    selectedNotifForAlert?.type === 'order' ? '#0284c7' :
+                    selectedNotifForAlert?.type === 'warning' ? '#d97706' :
+                    selectedNotifForAlert?.type === 'kpi' ? '#16a34a' : '#475569'
+                  }
+                />
+              </View>
+
+              <BaseText style={styles.customAlertTitle}>{selectedNotifForAlert?.title}</BaseText>
+              <BaseText style={styles.customAlertBody}>{selectedNotifForAlert?.body}</BaseText>
+
+              {/* Action Buttons */}
+              <View style={styles.customAlertActions}>
+                <TouchableOpacity
+                  onPress={async () => {
+                    if (selectedNotifForAlert) {
+                      const id = selectedNotifForAlert._id;
+                      const nextUnreadState = !selectedNotifForAlert.unread;
+                      try {
+                        if (selectedNotifForAlert.unread) {
+                          await api.patch(`/notifications/${id}/read`);
+                        } else {
+                          await api.patch(`/notifications/${id}/unread`);
+                        }
+                        setNotifications(prev => prev.map(n => n._id === id ? { ...n, unread: nextUnreadState } : n));
+                      } catch (e) {
+                        console.warn(e);
+                      }
+                      setCustomAlertVisible(false);
+                    }
+                  }}
+                  style={styles.customAlertSecondaryBtn}
+                >
+                  <BaseText style={styles.customAlertSecondaryText}>
+                    {selectedNotifForAlert?.unread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc'}
+                  </BaseText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => {
+                    if (selectedNotifForAlert) {
+                      setCustomAlertVisible(false);
+                      // Defer navigation slightly to let modal fade out
+                      setTimeout(() => {
+                        setNotifModalVisible(false);
+                        if (selectedNotifForAlert.type === 'order' && selectedNotifForAlert.relatedId) {
+                          openOrderDetails(selectedNotifForAlert.relatedId);
+                        } else if (selectedNotifForAlert.title.includes('chấm công') || selectedNotifForAlert.title.includes('Check-out')) {
+                          router.push('/(tabs)/attendance');
+                        } else if (selectedNotifForAlert.type === 'kpi' || selectedNotifForAlert.type === 'warning') {
+                          router.push('/(tabs)/reports');
+                        }
+                      }, 120);
+                    }
+                  }}
+                  style={[styles.customAlertPrimaryBtn, { backgroundColor: colors.primary }]}
+                >
+                  <BaseText style={styles.customAlertPrimaryText}>Đi tới liên kết</BaseText>
+                </TouchableOpacity>
+
+                <TouchableOpacity
+                  onPress={() => setCustomAlertVisible(false)}
+                  style={styles.customAlertCancelBtn}
+                >
+                  <BaseText style={styles.customAlertCancelText}>Hủy bỏ</BaseText>
+                </TouchableOpacity>
+              </View>
+            </View>
+          </View>
+        </Modal>
+
         {/* Top Sales tháng này */}
         <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
           <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
             Top Sales tháng này
           </BaseText>
-          
+
           {/* Table Header */}
           <View style={styles.tableHeaderRow}>
             <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
@@ -1664,5 +1935,178 @@ const styles = StyleSheet.create({
   },
   timelineContent: {
     flex: 1,
+  },
+  badgeContainer: {
+    position: 'absolute',
+    top: -4,
+    right: -4,
+    backgroundColor: '#EF4444',
+    borderRadius: 9,
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
+    justifyContent: 'center',
+    alignItems: 'center',
+    borderWidth: 1.5,
+    borderColor: '#059669', // Đồng bộ màu viền với màu xanh chủ đạo của header
+  },
+  badgeText: {
+    color: '#FFFFFF',
+    fontSize: 8.5,
+    fontWeight: '900',
+    textAlign: 'center',
+    textAlignVertical: 'center',
+    includeFontPadding: false,
+  },
+  notifItem: {
+    flexDirection: 'row',
+    padding: 12,
+    borderRadius: 12,
+    backgroundColor: '#FFFFFF',
+    marginBottom: 8,
+    elevation: 2,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.05,
+    shadowRadius: 4,
+    borderLeftWidth: 4.5,
+  },
+  notifIconCircle: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  viewMoreBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 12,
+    backgroundColor: '#F8FAFC',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    marginTop: 6,
+    marginBottom: 24,
+  },
+  viewMoreText: {
+    color: '#059669',
+    fontWeight: 'bold',
+    fontSize: 12,
+  },
+  modalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.55)', // Làm mờ tối nền đằng sau để tập trung vào bảng thông báo
+    justifyContent: 'flex-end',
+  },
+  modalContent: {
+    backgroundColor: '#F1F5F9', // Đổi sang màu nền xám nhạt đục hoàn toàn (Solid) để đè hoàn toàn nội dung đằng sau
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    maxHeight: '80%',
+    minHeight: '60%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 12,
+    elevation: 24,
+  },
+  modalHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 20,
+    paddingVertical: 18,
+    backgroundColor: '#FFFFFF',
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  customAlertOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.65)',
+    justifyContent: 'center',
+    alignItems: 'center',
+    padding: 24,
+  },
+  customAlertContent: {
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    padding: 24,
+    width: '100%',
+    maxWidth: 300,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.2,
+    shadowRadius: 16,
+    elevation: 10,
+  },
+  customAlertIconWrapper: {
+    width: 56,
+    height: 56,
+    borderRadius: 28,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 14,
+  },
+  customAlertTitle: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#1E293B',
+    textAlign: 'center',
+    marginBottom: 8,
+  },
+  customAlertBody: {
+    fontSize: 12,
+    color: '#475569',
+    textAlign: 'center',
+    lineHeight: 18,
+    marginBottom: 20,
+  },
+  customAlertActions: {
+    width: '100%',
+    gap: 8,
+  },
+  customAlertPrimaryBtn: {
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customAlertPrimaryText: {
+    color: '#FFFFFF',
+    fontWeight: '800',
+    fontSize: 12.5,
+  },
+  customAlertSecondaryBtn: {
+    width: '100%',
+    paddingVertical: 11,
+    borderRadius: 10,
+    backgroundColor: '#F8FAFC',
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  customAlertSecondaryText: {
+    color: '#059669',
+    fontWeight: '800',
+    fontSize: 12.5,
+  },
+  customAlertCancelBtn: {
+    width: '100%',
+    paddingVertical: 6,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginTop: 2,
+  },
+  customAlertCancelText: {
+    color: '#94A3B8',
+    fontWeight: '700',
+    fontSize: 12,
   },
 });
