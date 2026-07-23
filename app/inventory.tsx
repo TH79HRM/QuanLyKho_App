@@ -19,9 +19,11 @@ import { Ionicons } from '@expo/vector-icons';
 import Svg, { Rect } from 'react-native-svg';
 import BaseText from '../components/ui/BaseText';
 import BaseCard from '../components/ui/BaseCard';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
+import { useAuth } from '../hooks/useAuth';
 
 interface WarehouseItem {
   _id: string;
@@ -35,6 +37,7 @@ interface WarehouseItem {
   skuCount?: number;
   staffCount?: number;
   capacityPct?: number;
+  branchId?: any;
 }
 
 interface InventoryDetailItem {
@@ -759,38 +762,28 @@ const mockDetailInventory: InventoryDetailItem[] = [
     daysUntilExpiry: 44,
     expiryLevel: 'warn60',
   },
-  {
-    _id: 'inv-22',
-    productId: {
-      _id: 'p-22',
-      name: 'Cà phê hòa tan G7 3in1 (21 gói)',
-      sku: 'G7_3IN1_21G',
-      unit: 'Hộp',
-      priceBase: 42000,
-      priceRetail: 62000,
-      priceDistributor: 53000,
-    },
-    batchId: {
-      _id: 'b-22',
-      batchNumber: 'LO-191226-678',
-      expiryDate: '2026-12-19T00:00:00.000Z',
-      status: 'ACTIVE',
-    },
-    quantityActual: 130,
-    quantityReserved: 8,
-    daysUntilExpiry: 152,
-    expiryLevel: 'ok',
-  },
 ];
 
-const ITEMS_PER_PAGE = 10;
-const PRODS_PER_PAGE = 20;
+const ITEMS_PER_PAGE = 5;
+const PRODS_PER_PAGE = 5;
 
 export default function InventoryScreen() {
   const { t } = useTranslation();
   const { colors, spacing } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+
+  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
+  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
+
+  const filterByBranch = (list: WarehouseItem[]) => {
+    if (isGlobalUser || !userBranchId) return list;
+    return list.filter((wh: any) => {
+      const whBranchId = (wh.branchId as any)?._id || wh.branchId;
+      return !whBranchId || whBranchId === userBranchId;
+    });
+  };
 
   // Warehouse List States
   const [searchQuery, setSearchQuery] = useState('');
@@ -807,6 +800,11 @@ export default function InventoryScreen() {
   const [modalSearchQuery, setModalSearchQuery] = useState('');
   const [modalPage, setModalPage] = useState(1);
 
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
+
   const fetchWarehouses = async (searchVal = '') => {
     setLoading(true);
     try {
@@ -818,7 +816,7 @@ export default function InventoryScreen() {
 
       const backendWarehouses = response.data?.data?.warehouses || [];
       if (backendWarehouses.length > 0) {
-        setWarehouses(backendWarehouses);
+        setWarehouses(filterByBranch(backendWarehouses));
       } else {
         filterMockWarehouses(searchVal);
       }
@@ -832,7 +830,7 @@ export default function InventoryScreen() {
 
   const filterMockWarehouses = (text: string) => {
     if (!text.trim()) {
-      setWarehouses(mockWarehouses);
+      setWarehouses(filterByBranch(mockWarehouses as any));
     } else {
       const q = text.toLowerCase();
       const filtered = mockWarehouses.filter(
@@ -1145,7 +1143,19 @@ export default function InventoryScreen() {
         <View style={styles.detailTopRow}>
           <View style={styles.prodImgWrapper}>
             {p.images && p.images.length > 0 ? (
-              <Image source={{ uri: getProductImageUrl(p.images[0]) }} style={styles.prodImg} />
+              <TouchableOpacity
+                activeOpacity={0.8}
+                style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
+                onPress={() => {
+                  if (p.images && p.images.length > 0) {
+                    setZoomImageUrl(getProductImageUrl(p.images[0]));
+                    setZoomTitle(p.name || 'Ảnh sản phẩm');
+                    setZoomModalVisible(true);
+                  }
+                }}
+              >
+                <Image source={{ uri: getProductImageUrl(p.images[0]) }} style={styles.prodImg} />
+              </TouchableOpacity>
             ) : (
               <Ionicons name="cube-outline" size={24} color="#64748B" />
             )}
@@ -1468,6 +1478,12 @@ export default function InventoryScreen() {
           )}
         </View>
       </Modal>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }

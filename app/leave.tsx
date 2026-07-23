@@ -20,6 +20,7 @@ import dayjs from 'dayjs';
 
 import BaseText from '../components/ui/BaseText';
 import BaseButton from '../components/ui/BaseButton';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
@@ -63,6 +64,11 @@ export default function LeaveScreen() {
   const [leavesList, setLeavesList] = useState<any[]>([]);
   const [listLoading, setListLoading] = useState(false);
   const [selectedLeaveDetail, setSelectedLeaveDetail] = useState<any>(null);
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
 
   // Fetch Leaves History
   const fetchLeavesHistory = useCallback(async () => {
@@ -284,7 +290,16 @@ export default function LeaveScreen() {
 
                 {proofImage ? (
                   <View style={S.imagePreviewContainer}>
-                    <Image source={{ uri: proofImage }} style={S.previewImage} />
+                    <TouchableOpacity
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    setZoomImageUrl(proofImage);
+                    setZoomTitle('Minh chứng đính kèm');
+                    setZoomModalVisible(true);
+                  }}
+                >
+                  <Image source={{ uri: proofImage }} style={S.previewImage} />
+                </TouchableOpacity>
                     <TouchableOpacity style={S.removeImageBtn} onPress={() => { setProofImage(''); setProofImageName(''); }}>
                       <Ionicons name="close-circle" size={20} color="#dc3545" />
                     </TouchableOpacity>
@@ -502,7 +517,16 @@ export default function LeaveScreen() {
                 {selectedLeaveDetail.proofImage ? (
                   <View>
                     <BaseText style={[S.detailLabel, { marginBottom: 6 }]}>Minh chứng đính kèm:</BaseText>
-                    <Image source={{ uri: selectedLeaveDetail.proofImage }} style={S.detailProofImage} />
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setZoomImageUrl(selectedLeaveDetail.proofImage);
+                        setZoomTitle('Minh chứng đơn xin nghỉ');
+                        setZoomModalVisible(true);
+                      }}
+                    >
+                      <Image source={{ uri: selectedLeaveDetail.proofImage }} style={S.detailProofImage} />
+                    </TouchableOpacity>
                   </View>
                 ) : null}
               </ScrollView>
@@ -510,6 +534,12 @@ export default function LeaveScreen() {
           </View>
         </View>
       </Modal>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }

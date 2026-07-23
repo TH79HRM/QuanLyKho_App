@@ -16,6 +16,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import BaseText from '../components/ui/BaseText';
 import BaseCard from '../components/ui/BaseCard';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
@@ -28,6 +29,24 @@ const getFullAvatarUrl = (path: string | null | undefined) => {
   }
   const cleanBase = API_URL.replace(/\/api\/?$/, '');
   const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+};
+
+const getProductImageUrl = (imagePath?: string) => {
+  if (!imagePath) return '';
+  if (imagePath.startsWith('http://') || imagePath.startsWith('https://') || imagePath.startsWith('data:')) {
+    return imagePath;
+  }
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
+  let cleanPath = imagePath;
+  if (cleanPath.startsWith('public/')) {
+    cleanPath = cleanPath.substring(7);
+  }
+  if (!cleanPath.includes('/')) {
+    cleanPath = `/uploads/images/${cleanPath}`;
+  } else {
+    cleanPath = cleanPath.startsWith('/') ? cleanPath : `/${cleanPath}`;
+  }
   return `${cleanBase}${cleanPath}`;
 };
 
@@ -106,6 +125,11 @@ export default function KPISalesScreen() {
   });
 
   const [logs, setLogs] = useState<any[]>([]);
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
 
   const toggleExpand = (logId: string) => {
     setExpandedLogs(prev => ({
@@ -503,7 +527,7 @@ export default function KPISalesScreen() {
                           color: isEarned ? colors.primary : '#EF4444',
                         }}
                       >
-                        {isEarned ? '+' : '-'}{formatCurrency(log.totalCommission)}
+                        {isEarned ? '+' : '-'}{formatCurrency(Math.abs(log.totalCommission))}
                       </BaseText>
                       <Ionicons
                         name={isExpanded ? 'chevron-up' : 'chevron-down'}
@@ -529,12 +553,32 @@ export default function KPISalesScreen() {
                         const amt = item.commissionAmount || 0;
                         const price = item.price || 0;
                         const qty = item.quantity || 0;
+                        const productImages = item.productId?.images || item.images || [];
+                        const imageUrl = productImages.length > 0 ? getProductImageUrl(productImages[0]) : '';
 
                         return (
                           <View key={itemIdx} style={styles.expandedProductRow}>
-                            <View style={styles.productBadgeSmall}>
-                              <Ionicons name="cube-outline" size={12} color="#64748B" />
-                            </View>
+                            {imageUrl ? (
+                              <TouchableOpacity
+                                activeOpacity={0.8}
+                                style={styles.productBadgeSmall}
+                                onPress={() => {
+                                  setZoomImageUrl(imageUrl);
+                                  setZoomTitle(item.productName || 'Ảnh sản phẩm');
+                                  setZoomModalVisible(true);
+                                }}
+                              >
+                                <Image
+                                  source={{ uri: imageUrl }}
+                                  style={{ width: '100%', height: '100%' }}
+                                  resizeMode="cover"
+                                />
+                              </TouchableOpacity>
+                            ) : (
+                              <View style={styles.productBadgeSmall}>
+                                <Ionicons name="cube-outline" size={14} color="#64748B" />
+                              </View>
+                            )}
                             <View style={{ flex: 1, marginLeft: 8 }}>
                               <BaseText variant="caption" style={{ fontWeight: '800', color: '#334155', fontSize: 11.5 }}>
                                 {item.productName || 'Sản phẩm'}
@@ -548,7 +592,7 @@ export default function KPISalesScreen() {
                                 {rate}% hoa hồng
                               </BaseText>
                               <BaseText variant="caption" style={{ color: isEarned ? colors.primary : '#EF4444', fontWeight: '900', fontSize: 11.5, marginTop: 1 }}>
-                                {isEarned ? '+' : '-'}{formatCurrency(amt)}
+                                {isEarned ? '+' : '-'}{formatCurrency(Math.abs(amt))}
                               </BaseText>
                             </View>
                           </View>
@@ -573,6 +617,12 @@ export default function KPISalesScreen() {
           })
         )}
       </ScrollView>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }
@@ -851,11 +901,12 @@ const styles = StyleSheet.create({
     borderBottomColor: '#F1F5F9',
   },
   productBadgeSmall: {
-    width: 24,
-    height: 24,
+    width: 32,
+    height: 32,
     borderRadius: 6,
     backgroundColor: '#F1F5F9',
     alignItems: 'center',
     justifyContent: 'center',
+    overflow: 'hidden',
   },
 });

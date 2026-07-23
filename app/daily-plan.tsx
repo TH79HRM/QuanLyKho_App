@@ -22,6 +22,7 @@ import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 
 import BaseText from '../components/ui/BaseText';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
@@ -114,6 +115,11 @@ export default function DailyPlanScreen() {
   // Database logs
   const [todayPlan, setTodayPlan] = useState<any>(null);
   const [todayLog, setTodayLog] = useState<any>(null);
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
   const [todayStats, setTodayStats] = useState<any>({
     visitsActual: 0,
     ordersActual: 0,
@@ -1177,7 +1183,17 @@ export default function DailyPlanScreen() {
             <BaseText style={S.checklistTitle}>Ảnh cửa hàng / minh chứng (tối đa 100)</BaseText>
             <ScrollView horizontal showsHorizontalScrollIndicator={false} style={{ flexDirection: 'row', paddingVertical: 8 }}>
               {eodImages.map((img, idx) => (
-                <View key={idx} style={{ marginRight: 12, position: 'relative' }}>
+                <TouchableOpacity
+                  key={idx}
+                  activeOpacity={0.8}
+                  onPress={() => {
+                    const fullUri = img.startsWith('data:') ? img : `https://84e2-2402-9d80-87e-87e0-1a57-e5ea-9229-bad4.ngrok-free.app${img}`;
+                    setZoomImageUrl(fullUri);
+                    setZoomTitle('Ảnh minh chứng cửa hàng');
+                    setZoomModalVisible(true);
+                  }}
+                  style={{ marginRight: 12, position: 'relative' }}
+                >
                   <Image
                     source={{ uri: img.startsWith('data:') ? img : `https://84e2-2402-9d80-87e-87e0-1a57-e5ea-9229-bad4.ngrok-free.app${img}` }}
                     style={{ width: 80, height: 80, borderRadius: 10 }}
@@ -1188,7 +1204,7 @@ export default function DailyPlanScreen() {
                   >
                     <Ionicons name="close" size={14} color="#ffffff" />
                   </TouchableOpacity>
-                </View>
+                </TouchableOpacity>
               ))}
               {eodImages.length < 100 && (
                 <TouchableOpacity
@@ -1245,7 +1261,17 @@ export default function DailyPlanScreen() {
               </BaseText>
               {checkoutImage ? (
                 <View style={{ width: '100%', height: 200, borderRadius: 14, overflow: 'hidden', position: 'relative' }}>
-                  <Image source={{ uri: checkoutImage }} style={{ width: '100%', height: '100%' }} />
+                  <TouchableOpacity
+                    activeOpacity={0.8}
+                    style={{ width: '100%', height: '100%' }}
+                    onPress={() => {
+                      setZoomImageUrl(checkoutImage);
+                      setZoomTitle('Ảnh điểm danh');
+                      setZoomModalVisible(true);
+                    }}
+                  >
+                    <Image source={{ uri: checkoutImage }} style={{ width: '100%', height: '100%' }} />
+                  </TouchableOpacity>
                   <TouchableOpacity
                     style={[S.actionBtn, { position: 'absolute', bottom: 10, right: 10, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.6)' }]}
                     onPress={handleCaptureCheckoutPhoto}
@@ -2041,6 +2067,12 @@ export default function DailyPlanScreen() {
           </View>
         </Modal>
       )}
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </KeyboardAvoidingView>
   );
 }

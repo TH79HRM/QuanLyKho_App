@@ -16,9 +16,11 @@ import {
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import BaseText from '../components/ui/BaseText';
 import BaseCard from '../components/ui/BaseCard';
 import { useTheme } from '../hooks/useTheme';
+import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
@@ -97,6 +99,10 @@ export default function CreateOrderScreen() {
   const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
   const insets = useSafeAreaInsets();
+  const { user } = useAuth();
+
+  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
+  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
 
   // Data states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -164,6 +170,11 @@ export default function CreateOrderScreen() {
   // Search inside selection modals
   const [custSearchQuery, setCustSearchQuery] = useState('');
   const [whSearchQuery, setWhSearchQuery] = useState('');
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
 
   // Refresh & Pagination states
   const [refreshing, setRefreshing] = useState(false);
@@ -242,7 +253,14 @@ export default function CreateOrderScreen() {
         api.get('/categories').catch(() => null),
       ]);
 
-      const whs = whRes.data?.data?.warehouses || [];
+      const rawWhs = whRes.data?.data?.warehouses || [];
+      const whs = (isGlobalUser || !userBranchId)
+        ? rawWhs
+        : rawWhs.filter((w: any) => {
+            const bId = (w.branchId as any)?._id || w.branchId;
+            return !bId || bId === userBranchId;
+          });
+
       setWarehouses(whs);
       setCustomers(custRes.data?.data?.customers || []);
       setCategories(catRes?.data?.data?.categories || []);
@@ -600,11 +618,22 @@ export default function CreateOrderScreen() {
     return (
       <View style={[styles.compactProductRow, { borderBottomColor: colors.border }]}>
         {/* Left: Product Image */}
-        <Image
-          source={item.images && item.images.length > 0 ? { uri: getProductImageUrl(item.images[0]) } : require('../assets/icons/icon.png')}
-          style={[styles.compactProductImg, { borderRadius: borderRadius.sm }]}
-          defaultSource={require('../assets/icons/icon.png')}
-        />
+        <TouchableOpacity
+          activeOpacity={0.8}
+          onPress={() => {
+            if (item.images && item.images.length > 0) {
+              setZoomImageUrl(getProductImageUrl(item.images[0]));
+              setZoomTitle(item.name || 'Ảnh sản phẩm');
+              setZoomModalVisible(true);
+            }
+          }}
+        >
+          <Image
+            source={item.images && item.images.length > 0 ? { uri: getProductImageUrl(item.images[0]) } : require('../assets/icons/icon.png')}
+            style={[styles.compactProductImg, { borderRadius: borderRadius.sm }]}
+            defaultSource={require('../assets/icons/icon.png')}
+          />
+        </TouchableOpacity>
 
         {/* Center: Details & Prices */}
         <View style={styles.compactProductDetails}>
@@ -1218,11 +1247,22 @@ export default function CreateOrderScreen() {
                   <View key={item.productId} style={[styles.reviewItemCard, { borderBottomColor: colors.border }]}>
                     {/* Top row: Image, Name, Trash */}
                     <View style={styles.reviewItemTopRow}>
-                      <Image
-                        source={imageSource}
-                        style={[styles.reviewItemImg, { borderRadius: borderRadius.sm }]}
-                        defaultSource={require('../assets/icons/icon.png')}
-                      />
+                      <TouchableOpacity
+                        activeOpacity={0.8}
+                        onPress={() => {
+                          if (productDoc?.images && productDoc.images.length > 0) {
+                            setZoomImageUrl(getProductImageUrl(productDoc.images[0]));
+                            setZoomTitle(item.name || 'Ảnh sản phẩm');
+                            setZoomModalVisible(true);
+                          }
+                        }}
+                      >
+                        <Image
+                          source={imageSource}
+                          style={[styles.reviewItemImg, { borderRadius: borderRadius.sm }]}
+                          defaultSource={require('../assets/icons/icon.png')}
+                        />
+                      </TouchableOpacity>
                       <View style={{ flex: 1, marginLeft: 8 }}>
                         <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 12.5, lineHeight: 16 }} numberOfLines={2}>
                           {item.name}
@@ -1506,6 +1546,12 @@ export default function CreateOrderScreen() {
           </View>
         </View>
       </Modal>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }

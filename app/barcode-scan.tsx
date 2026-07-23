@@ -17,11 +17,13 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 import BaseText from '../components/ui/BaseText';
 import BaseCard from '../components/ui/BaseCard';
 import BaseInput from '../components/ui/BaseInput';
+import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../services/api';
 import Toast from 'react-native-toast-message';
 import { Calendar } from 'react-native-calendars';
+import { useAuth } from '../hooks/useAuth';
 
 const { width: SCREEN_WIDTH, height: SCREEN_HEIGHT } = Dimensions.get('window');
 
@@ -65,6 +67,10 @@ export default function BarcodeScanScreen() {
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
+  const { user } = useAuth();
+
+  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
+  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
 
   // Warehouse selection states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -83,6 +89,11 @@ export default function BarcodeScanScreen() {
   const [exportModalVisible, setExportModalVisible] = useState(false);
   const [draftModalVisible, setDraftModalVisible] = useState(false);
   const [calendarTarget, setCalendarTarget] = useState<{ itemKey: string; field: 'manufacturingDate' | 'expiryDate' } | null>(null);
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
 
   // Forms state
   const [importQty, setImportQty] = useState('1');
@@ -131,17 +142,27 @@ export default function BarcodeScanScreen() {
     try {
       const response = await api.get('/warehouses');
       const resData = response.data;
+      let list: Warehouse[] = [];
       if (resData) {
         if (Array.isArray(resData)) {
-          setWarehouses(resData);
+          list = resData;
         } else if (resData.data) {
           if (Array.isArray(resData.data)) {
-            setWarehouses(resData.data);
+            list = resData.data;
           } else if (resData.data.warehouses && Array.isArray(resData.data.warehouses)) {
-            setWarehouses(resData.data.warehouses);
+            list = resData.data.warehouses;
           }
         }
       }
+
+      const filtered = (isGlobalUser || !userBranchId)
+        ? list
+        : list.filter((w: any) => {
+            const bId = (w.branchId as any)?._id || w.branchId;
+            return !bId || bId === userBranchId;
+          });
+
+      setWarehouses(filtered);
     } catch (error) {
       console.warn('Failed to load warehouses:', error);
       Alert.alert('Lỗi', 'Không thể tải danh sách kho hàng thực tế.');
@@ -776,11 +797,20 @@ export default function BarcodeScanScreen() {
                     : `${api.defaults.baseURL?.replace(/\/api\/?$/, '')}${imgPath.startsWith('/') ? '' : '/'}${imgPath}`;
 
                   return (
-                    <Image
-                      source={{ uri: imgUri }}
-                      style={styles.productImage}
-                      resizeMode="cover"
-                    />
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      onPress={() => {
+                        setZoomImageUrl(imgUri);
+                        setZoomTitle(scannedProduct.product.name || 'Ảnh sản phẩm');
+                        setZoomModalVisible(true);
+                      }}
+                    >
+                      <Image
+                        source={{ uri: imgUri }}
+                        style={styles.productImage}
+                        resizeMode="cover"
+                      />
+                    </TouchableOpacity>
                   );
                 }
                 return (
@@ -917,7 +947,19 @@ export default function BarcodeScanScreen() {
                     <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'flex-start' }}>
                       <View style={{ flex: 1, flexDirection: 'row', alignItems: 'center' }}>
                         {item.images && item.images.length > 0 ? (
-                          <Image source={{ uri: item.images[0].startsWith('http') ? item.images[0] : `${api.defaults.baseURL?.replace(/\/api\/?$/, '')}${item.images[0].startsWith('/') ? '' : '/'}${item.images[0]}` }} style={styles.draftImage} />
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            onPress={() => {
+                              const imgUri = item.images![0].startsWith('http')
+                                ? item.images![0]
+                                : `${api.defaults.baseURL?.replace(/\/api\/?$/, '')}${item.images![0].startsWith('/') ? '' : '/'}${item.images![0]}`;
+                              setZoomImageUrl(imgUri);
+                              setZoomTitle(item.name || 'Ảnh sản phẩm');
+                              setZoomModalVisible(true);
+                            }}
+                          >
+                            <Image source={{ uri: item.images[0].startsWith('http') ? item.images[0] : `${api.defaults.baseURL?.replace(/\/api\/?$/, '')}${item.images[0].startsWith('/') ? '' : '/'}${item.images[0]}` }} style={styles.draftImage} />
+                          </TouchableOpacity>
                         ) : (
                           <View style={styles.draftIconFrame}>
                             <Ionicons name="cube" size={18} color="#064e3b" />
@@ -1213,6 +1255,12 @@ export default function BarcodeScanScreen() {
           </View>
         </View>
       </Modal>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }

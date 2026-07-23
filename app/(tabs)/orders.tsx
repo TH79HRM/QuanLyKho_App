@@ -18,6 +18,7 @@ import { useTranslation } from 'react-i18next';
 import { useRouter, useFocusEffect } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import Toast from 'react-native-toast-message';
+import ImageZoomModal from '../../components/ui/ImageZoomModal';
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
 import { useTheme } from '../../hooks/useTheme';
@@ -75,6 +76,11 @@ export default function OrdersScreen() {
   const [detailsLoading, setDetailsLoading] = useState(false);
   const [itemPage, setItemPage] = useState(1);
   const itemsPerPage = 10;
+
+  // Zoom Modal States
+  const [zoomModalVisible, setZoomModalVisible] = useState(false);
+  const [zoomImageUrl, setZoomImageUrl] = useState<string | null>(null);
+  const [zoomTitle, setZoomTitle] = useState<string>('');
 
   // Payment Form States
   const [paymentModalVisible, setPaymentModalVisible] = useState(false);
@@ -785,11 +791,21 @@ export default function OrdersScreen() {
                     <View key={index} style={[styles.productItemCard, { borderLeftColor: colors.primary }]}>
                       <View style={styles.productBadgeLeft}>
                         {imageUrl ? (
-                          <Image
-                            source={{ uri: imageUrl }}
-                            style={styles.productImageStyle}
-                            resizeMode="cover"
-                          />
+                          <TouchableOpacity
+                            activeOpacity={0.8}
+                            style={{ width: '100%', height: '100%', alignItems: 'center', justifyContent: 'center' }}
+                            onPress={() => {
+                              setZoomImageUrl(imageUrl);
+                              setZoomTitle(item.productId?.name || 'Ảnh sản phẩm');
+                              setZoomModalVisible(true);
+                            }}
+                          >
+                            <Image
+                              source={{ uri: imageUrl }}
+                              style={styles.productImageStyle}
+                              resizeMode="cover"
+                            />
+                          </TouchableOpacity>
                         ) : (
                           <Ionicons name="cube-outline" size={18} color={colors.primary} />
                         )}
@@ -1084,6 +1100,12 @@ export default function OrdersScreen() {
           </KeyboardAvoidingView>
         </View>
       </Modal>
+      <ImageZoomModal
+        visible={zoomModalVisible}
+        imageUrl={zoomImageUrl}
+        title={zoomTitle}
+        onClose={() => setZoomModalVisible(false)}
+      />
     </View>
   );
 }
