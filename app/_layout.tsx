@@ -66,6 +66,9 @@ export default function RootLayout() {
           <Stack.Screen name="profile" options={{ headerShown: false }} />
           <Stack.Screen name="create-order" options={{ headerShown: false }} />
           <Stack.Screen name="barcode-scan" options={{ headerShown: false }} />
+          <Stack.Screen name="transfers/index" options={{ headerShown: false }} />
+          <Stack.Screen name="transfers/[id]" options={{ headerShown: false }} />
+          <Stack.Screen name="transfers/create" options={{ headerShown: false }} />
         </Stack>
         <Toast />
       </PaperProvider>

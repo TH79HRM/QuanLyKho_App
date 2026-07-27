@@ -235,6 +235,7 @@ export default function TabLayout() {
 
               {/* QUẢN LÝ KHO */}
               {renderSectionHeader('QUẢN LÝ KHO')}
+              {renderItemRow('swap-horizontal-outline', 'Luân chuyển kho nội bộ', () => navigateTo('/transfers'))}
               {renderItemRow('cube-outline', 'Xem tồn kho', () => navigateTo('/inventory'))}
               {renderItemRow('barcode-outline', 'Quét Barcode Kho', () => navigateTo('/barcode-scan'))}
 
