@@ -1356,7 +1356,25 @@ export default function InventoryScreen() {
           <BaseText style={styles.headerTitle}>
             Kho hàng
           </BaseText>
-          <View style={{ width: 40 }} />
+          <TouchableOpacity
+            activeOpacity={0.8}
+            style={{
+              flexDirection: 'row',
+              alignItems: 'center',
+              backgroundColor: 'rgba(255,255,255,0.2)',
+              paddingHorizontal: 10,
+              paddingVertical: 6,
+              borderRadius: 8,
+              borderWidth: 1,
+              borderColor: 'rgba(255,255,255,0.3)',
+            }}
+            onPress={() => router.push('/stocktake' as any)}
+          >
+            <Ionicons name="clipboard-outline" size={16} color="#FFFFFF" style={{ marginRight: 4 }} />
+            <BaseText style={{ color: '#FFFFFF', fontWeight: '700', fontSize: 12 }}>
+              Kiểm kê
+            </BaseText>
+          </TouchableOpacity>
         </View>
 
         {/* Search Input embedded in Dome Header */}

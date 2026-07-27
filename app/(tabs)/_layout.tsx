@@ -235,6 +235,8 @@ export default function TabLayout() {
 
               {/* QUẢN LÝ KHO */}
               {renderSectionHeader('QUẢN LÝ KHO')}
+              {renderItemRow('list-outline', 'Danh sách phiếu kiểm kê', () => navigateTo('/stocktake-list'))}
+              {renderItemRow('clipboard-outline', 'Tạo phiếu kiểm kê mới', () => navigateTo('/stocktake'))}
               {renderItemRow('swap-horizontal-outline', 'Luân chuyển kho nội bộ', () => navigateTo('/transfers'))}
               {renderItemRow('cube-outline', 'Xem tồn kho', () => navigateTo('/inventory'))}
               {renderItemRow('barcode-outline', 'Quét Barcode Kho', () => navigateTo('/barcode-scan'))}
