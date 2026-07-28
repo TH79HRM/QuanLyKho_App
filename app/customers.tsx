@@ -275,33 +275,41 @@ export default function KPISalesScreen() {
   return (
     <View style={[styles.container, { backgroundColor: '#F4F6F8', paddingBottom: insets.bottom }]}>
       
-      {/* Top Banner Profile Segment */}
-      <View style={[styles.headerBanner, { backgroundColor: colors.primary }]}>
+      {/* Top Banner Profile Segment (Curved Dome Header) */}
+      <View style={[
+        styles.headerBanner,
+        {
+          backgroundColor: colors.primary,
+          paddingTop: Math.max(insets.top, 12),
+          paddingBottom: 16,
+          borderBottomLeftRadius: 16,
+          borderBottomRightRadius: 16,
+        }
+      ]}>
         <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()} style={{ marginRight: 8, padding: 4 }}>
-            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+          <TouchableOpacity onPress={() => router.back()} style={styles.navBtn}>
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           <View style={styles.profileBox}>
             {getFullAvatarUrl(user?.avatarUrl) ? (
               <Image source={{ uri: getFullAvatarUrl(user?.avatarUrl)! }} style={styles.avatarImage} />
             ) : (
               <View style={styles.avatarCircle}>
-                <BaseText variant="h2" style={{ color: colors.primary, fontWeight: '900', fontSize: 18 }}>
+                <BaseText variant="h2" style={{ color: colors.primary, fontWeight: '900', fontSize: 16 }}>
                   {user?.name?.charAt(0).toUpperCase() || 'A'}
                 </BaseText>
               </View>
             )}
-            <View style={{ marginLeft: 12 }}>
-              <BaseText variant="caption" style={{ color: 'rgba(255, 255, 255, 0.75)', fontWeight: 'bold' }}>Xin chào,</BaseText>
-              <BaseText variant="h3" style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 16 }}>
+            <View style={{ marginLeft: 10 }}>
+              <BaseText variant="h3" style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 15 }}>
                 {user?.name || 'Nguyễn Văn A'}
               </BaseText>
-              <BaseText variant="caption" style={{ color: 'rgba(255, 255, 255, 0.8)', fontSize: 10.5, marginTop: 1 }}>
+              <BaseText variant="caption" style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11, marginTop: 1 }}>
                 Sales Representative
               </BaseText>
             </View>
           </View>
-          <TouchableOpacity onPress={onRefresh} style={styles.iconButton}>
+          <TouchableOpacity onPress={onRefresh} style={styles.navBtn}>
             <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
           </TouchableOpacity>
         </View>
@@ -646,16 +654,14 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBanner: {
-    paddingTop: 54,
-    paddingBottom: 22,
     paddingHorizontal: 16,
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
+    shadowOpacity: 0.12,
     shadowRadius: 6,
-    elevation: 8,
+    elevation: 5,
   },
   headerRow: {
     flexDirection: 'row',
@@ -666,34 +672,28 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     flex: 1,
-    marginLeft: 4,
+    marginLeft: 8,
   },
   avatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     backgroundColor: '#FFFFFF',
     alignItems: 'center',
     justifyContent: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 2,
-    elevation: 3,
   },
   avatarImage: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     borderWidth: 1.5,
     borderColor: '#FFFFFF',
     resizeMode: 'cover',
   },
-  iconButton: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },

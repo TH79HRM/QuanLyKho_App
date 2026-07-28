@@ -194,16 +194,27 @@ export default function LeaveScreen() {
   }
 
   return (
-    <View style={[S.root, { backgroundColor: colors.primary }]}>
-      {/* ══════ FIXED TOP HEADER ══════ */}
-      <View style={S.hero}>
+    <View style={[S.root, { backgroundColor: '#F8FAFC' }]}>
+      {/* ══════ FIXED TOP HEADER (Curved Dome Header) ══════ */}
+      <View
+        style={[
+          S.hero,
+          {
+            backgroundColor: colors.primary,
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: 16,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
+          },
+        ]}
+      >
         <View style={S.navBar}>
           <TouchableOpacity onPress={() => router.back()} style={S.navBtn}>
-            <Ionicons name="arrow-back" size={24} color="#ffffff" />
+            <Ionicons name="arrow-back" size={22} color="#ffffff" />
           </TouchableOpacity>
           <BaseText style={S.navTitle}>Đơn nghỉ phép</BaseText>
           <TouchableOpacity onPress={fetchLeavesHistory} style={S.navBtn}>
-            <Ionicons name="refresh-outline" size={24} color="#ffffff" />
+            <Ionicons name="refresh-outline" size={20} color="#ffffff" />
           </TouchableOpacity>
         </View>
       </View>
@@ -565,18 +576,24 @@ const S = StyleSheet.create({
     flex: 1,
   },
   hero: {
-    paddingTop: 45,
-    paddingBottom: 15,
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
   },
   navBar: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
   },
   navBtn: {
-    width: 40,
-    height: 40,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -588,9 +605,6 @@ const S = StyleSheet.create({
   mainContainer: {
     flex: 1,
     backgroundColor: '#ffffff',
-    borderTopLeftRadius: 28,
-    borderTopRightRadius: 28,
-    overflow: 'hidden',
   },
   tabsHeader: {
     flexDirection: 'row',

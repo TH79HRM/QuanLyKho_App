@@ -278,13 +278,28 @@ export default function ProfileScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: '#F8FAFC', paddingBottom: insets.bottom }]}>
-      {/* 1. Curved Dark Green Top Header Banner */}
-      <View style={[styles.headerBanner, { backgroundColor: colors.primary, paddingTop: insets.top || 24, height: 60 + (insets.top || 24), zIndex: 1 }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#FFF" />
-        </TouchableOpacity>
-        <BaseText style={styles.headerTitle}>Cài đặt</BaseText>
-        <View style={{ width: 40 }} />
+      {/* 1. Curved Top Header Banner */}
+      <View
+        style={[
+          styles.headerBanner,
+          {
+            backgroundColor: colors.primary,
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: 14,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
+          },
+        ]}
+      >
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.navBtn}>
+            <Ionicons name="arrow-back" size={22} color="#FFF" />
+          </TouchableOpacity>
+          <BaseText style={styles.headerTitle}>Trang cá nhân & Cài đặt</BaseText>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={styles.navBtn}>
+            <Ionicons name="home-outline" size={20} color="#FFF" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* 2. Scrollable Overlapping Content View */}
@@ -649,17 +664,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBanner: {
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 20,
   },
-  backBtn: {
-    padding: 8,
-    marginLeft: -8,
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontSize: 19,
+    fontSize: 18,
     fontWeight: '800',
     color: '#FFF',
   },

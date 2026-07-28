@@ -379,14 +379,27 @@ export default function StocktakeScreen() {
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>
       <View style={[styles.container, { backgroundColor: '#F8FAFC' }]}>
         {/* Top Header Bar with Curved Dome Design */}
-        <View style={[styles.headerTop, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top + 8, 44) }]}>
-          <TouchableOpacity activeOpacity={0.8} onPress={() => router.back()} style={styles.backBtn}>
-            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+        <View
+          style={[
+            styles.headerTop,
+            {
+              backgroundColor: colors.primary,
+              paddingTop: Math.max(insets.top, 12),
+              paddingBottom: 14,
+              borderBottomLeftRadius: 16,
+              borderBottomRightRadius: 16,
+            },
+          ]}
+        >
+          <TouchableOpacity activeOpacity={0.8} onPress={() => router.back()} style={styles.navBtn}>
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           <BaseText variant="h2" style={styles.headerTitle}>
             Kiểm kê kho
           </BaseText>
-          <View style={{ width: 32 }} />
+          <TouchableOpacity activeOpacity={0.8} onPress={() => router.replace('/(tabs)/home')} style={styles.navBtn}>
+            <Ionicons name="home-outline" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
 
         {loadingMaster ? (
@@ -902,21 +915,24 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    paddingBottom: 16,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    elevation: 4,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 5,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
   },
-  backBtn: {
-    padding: 4,
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     color: '#FFFFFF',
-    fontWeight: 'bold',
+    fontWeight: '800',
     fontSize: 18,
   },
   scrollContent: {

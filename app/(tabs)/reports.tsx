@@ -435,10 +435,10 @@ export default function ReportsScreen() {
         styles.headerBanner,
         {
           backgroundColor: colors.primary,
-          paddingTop: insets.top || 24,
-          borderBottomLeftRadius: 24,
-          borderBottomRightRadius: 24,
-          paddingBottom: 28
+          paddingTop: Math.max(insets.top, 12),
+          paddingBottom: 22,
+          borderBottomLeftRadius: 16,
+          borderBottomRightRadius: 16,
         }
       ]}>
         <View style={styles.headerProfileRow}>
@@ -456,12 +456,10 @@ export default function ReportsScreen() {
             <BaseText style={styles.headerSubtitle}>
               {user?.name || 'Nhật Anh'} • {getRoleLabel(user?.role)}
             </BaseText>
-            {ordersList.length === 0 && (
-              <BaseText style={styles.mockDataAlert}>
-                * Hiển thị dữ liệu mẫu do chưa phát sinh đơn hàng
-              </BaseText>
-            )}
           </View>
+          <TouchableOpacity onPress={onRefresh} style={styles.refreshBtn}>
+            <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
         </View>
       </View>
 
@@ -775,6 +773,19 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBanner: {
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  refreshBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -782,8 +793,7 @@ const styles = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     width: '100%',
-    paddingHorizontal: 20,
-    marginTop: 8,
+    paddingHorizontal: 4,
   },
   headerAvatarCircle: {
     width: 44,

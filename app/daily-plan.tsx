@@ -735,10 +735,21 @@ export default function DailyPlanScreen() {
       style={[S.root, { paddingBottom: insets.bottom }]}
       keyboardVerticalOffset={Platform.OS === 'ios' ? 90 : 0}
     >
-      {/* Header NavBar */}
-      <View style={S.navBar}>
+      {/* Curved Dome Header Banner */}
+      <View
+        style={[
+          S.navBar,
+          {
+            backgroundColor: colors.primary,
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: 14,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
+          },
+        ]}
+      >
         <TouchableOpacity onPress={() => router.back()} style={S.navBtn}>
-          <Ionicons name="arrow-back" size={24} color="#0f172a" />
+          <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
         <BaseText style={S.navTitle}>
           {showEodForm
@@ -753,7 +764,9 @@ export default function DailyPlanScreen() {
                     ? (isTimeForMidDay && !isMidDaySubmitted && showMidDayForm ? 'Báo cáo nửa ngày' : 'Trong ca làm việc')
                     : 'Kế hoạch đầu ngày'}
         </BaseText>
-        <View style={{ width: 32 }} />
+        <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
+          <Ionicons name="home-outline" size={20} color="#FFFFFF" />
+        </TouchableOpacity>
       </View>
 
       {!todayPlan ? (
@@ -2096,15 +2109,23 @@ const S = StyleSheet.create({
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingTop: 48,
-    paddingBottom: 12,
     paddingHorizontal: 16,
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#f1f5f9',
-    backgroundColor: '#ffffff',
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
   },
-  navBtn: { padding: 4 },
-  navTitle: { fontSize: 17, fontWeight: '800', color: '#0f172a' },
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  navTitle: { fontSize: 18, fontWeight: '800', color: '#FFFFFF' },
   loadingRoot: {
     flex: 1,
     backgroundColor: '#ffffff',

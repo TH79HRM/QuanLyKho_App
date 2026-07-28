@@ -19,6 +19,7 @@ import { Ionicons } from '@expo/vector-icons';
 import { useTranslation } from 'react-i18next';
 import Toast from 'react-native-toast-message';
 import { useRouter } from 'expo-router';
+import { useSafeAreaInsets } from 'react-native-safe-area-context';
 
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
@@ -31,6 +32,7 @@ import api from '../../services/api';
 export default function HomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
+  const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const { hasPermission, loadingPermissions } = useAppPermissions();
@@ -349,12 +351,12 @@ export default function HomeScreen() {
         <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
       }
     >
-      {/* Header bar matching executive theme */}
-      <View style={[styles.header, { backgroundColor: colors.primary, padding: spacing.lg }]}>
+      {/* Header bar matching executive theme (Curved Dome Header) */}
+      <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top, 12), paddingBottom: 14 }]}>
         <View style={styles.headerRow}>
           <View style={styles.userInfoContainer}>
             <View style={styles.avatar}>
-              <BaseText variant="h2" style={{ color: colors.primary, fontWeight: 'bold' }}>
+              <BaseText variant="h2" style={{ color: colors.primary, fontWeight: 'bold', fontSize: 16 }}>
                 {user?.name?.charAt(0).toUpperCase() || 'A'}
               </BaseText>
             </View>
@@ -369,7 +371,7 @@ export default function HomeScreen() {
           </View>
           <TouchableOpacity onPress={() => setNotifModalVisible(true)} style={styles.refreshBtn}>
             <Animated.View style={{ transform: [{ rotate: shakeRotate }] }}>
-              <Ionicons name="notifications-outline" size={22} color="#FFFFFF" />
+              <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
             </Animated.View>
             {unreadCount > 0 && (
               <View style={styles.badgeContainer}>
@@ -1450,10 +1452,14 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
   },
   header: {
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    paddingTop: 48,
-    paddingBottom: 28,
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
   },
   headerRow: {
     flexDirection: 'row',
@@ -1465,32 +1471,31 @@ const styles = StyleSheet.create({
     alignItems: 'center',
   },
   avatar: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
     backgroundColor: '#FFFFFF',
-    marginRight: 12,
+    marginRight: 10,
   },
   userDetails: {
     justifyContent: 'center',
   },
   userName: {
     color: '#FFFFFF',
-    fontWeight: 'bold',
-    fontSize: 18,
+    fontWeight: '800',
+    fontSize: 16,
   },
   welcomeText: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 12,
-    marginTop: 2,
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontSize: 11.5,
+    marginTop: 1,
   },
   refreshBtn: {
-    width: 40,
-    height: 40,
-    borderRadius: 20,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
   },
@@ -1704,7 +1709,6 @@ const styles = StyleSheet.create({
   },
   closeBtnPremium: {
     padding: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderRadius: 20,
     marginRight: 12,
   },
@@ -1913,22 +1917,23 @@ const styles = StyleSheet.create({
   },
   badgeContainer: {
     position: 'absolute',
-    top: -4,
-    right: -4,
+    top: -2,
+    right: -2,
     backgroundColor: '#EF4444',
-    borderRadius: 9,
-    minWidth: 18,
-    height: 18,
-    paddingHorizontal: 4,
+    borderRadius: 10,
+    minWidth: 16,
+    height: 16,
+    paddingHorizontal: 3,
     justifyContent: 'center',
     alignItems: 'center',
     borderWidth: 1.5,
-    borderColor: '#059669', // Đồng bộ màu viền với màu xanh chủ đạo của header
+    borderColor: '#059669',
   },
   badgeText: {
     color: '#FFFFFF',
-    fontSize: 8.5,
+    fontSize: 9,
     fontWeight: '900',
+    lineHeight: 12,
     textAlign: 'center',
     textAlignVertical: 'center',
     includeFontPadding: false,

@@ -360,8 +360,8 @@ export default function AttendanceScreen() {
             backgroundColor: colors.primary,
             paddingTop: Math.max(insets.top, 16),
             paddingBottom: 18,
-            borderBottomLeftRadius: 24,
-            borderBottomRightRadius: 24,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
           },
         ]}
       >

@@ -1349,23 +1349,23 @@ export default function InventoryScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>
-      {/* 1. Curved Dome Top Header Banner (Mái vòm màu tự chuyển Xanh / Đỏ) */}
+      {/* 1. Curved Dome Top Header Banner */}
       <View
         style={[
           styles.headerBanner,
           {
             backgroundColor: colors.primary,
-            paddingTop: Math.max(insets.top, 16),
-            paddingBottom: 18,
-            borderBottomLeftRadius: 24,
-            borderBottomRightRadius: 24,
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: 14,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
           },
         ]}
       >
         {/* Header Title Row */}
         <View style={styles.headerRow}>
-          <TouchableOpacity onPress={() => router.back()} style={styles.backButton}>
-            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+          <TouchableOpacity onPress={() => router.back()} style={styles.navBtn}>
+            <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
           </TouchableOpacity>
           <BaseText style={styles.headerTitle}>
             Kho hàng
@@ -1540,12 +1540,15 @@ const styles = StyleSheet.create({
     alignItems: 'center',
     justifyContent: 'space-between',
   },
-  backButton: {
-    padding: 6,
-    marginLeft: -4,
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
-    fontWeight: 'bold',
+    fontWeight: '800',
     fontSize: 18,
     color: '#FFFFFF',
   },

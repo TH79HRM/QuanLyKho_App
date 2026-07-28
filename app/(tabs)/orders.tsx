@@ -490,11 +490,19 @@ export default function OrdersScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: '#f8fafc' }]}>
-      {/* Compact Header Bar */}
-      <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
-        <BaseText variant="h2" style={styles.headerTitle}>
-          Danh sách đơn hàng
-        </BaseText>
+      {/* Curved Dome Header Bar */}
+      <View style={[styles.headerBar, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top, 12), paddingBottom: 14 }]}>
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={styles.navBtn}>
+            <Ionicons name="home-outline" size={22} color="#FFFFFF" />
+          </TouchableOpacity>
+          <BaseText variant="h2" style={styles.headerTitle}>
+            Danh sách đơn hàng
+          </BaseText>
+          <TouchableOpacity onPress={() => { fetchOrders(1); fetchStats(); }} style={styles.navBtn}>
+            <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Slimmer Search Input bar */}
@@ -1127,20 +1135,29 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBar: {
-    height: 90,
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  headerRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+  },
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
     alignItems: 'center',
     justifyContent: 'center',
-    borderBottomLeftRadius: 20,
-    borderBottomRightRadius: 20,
-    paddingTop: 24,
-    elevation: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.1,
-    shadowRadius: 3,
   },
   headerTitle: {
-    fontWeight: 'bold',
+    fontWeight: '800',
     color: '#fff',
     fontSize: 18,
   },
@@ -1294,7 +1311,6 @@ const styles = StyleSheet.create({
   },
   closeBtnPremium: {
     padding: 6,
-    backgroundColor: 'rgba(255, 255, 255, 0.18)',
     borderRadius: 20,
     marginRight: 12,
   },

@@ -722,15 +722,30 @@ export default function CreateOrderScreen() {
 
   return (
     <View style={[styles.container, { backgroundColor: '#f8fafc', paddingBottom: insets.bottom }]}>
-      {/* Header bar */}
-      <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
-        <TouchableOpacity onPress={() => router.back()} style={styles.headerBackBtn}>
-          <Ionicons name="arrow-back" size={24} color="#fff" />
-        </TouchableOpacity>
-        <BaseText variant="h2" style={styles.headerTitle}>
-          Đặt hàng & Công nợ
-        </BaseText>
-        <View style={{ width: 40 }} />
+      {/* Curved Dome Header Bar */}
+      <View
+        style={[
+          styles.headerBar,
+          {
+            backgroundColor: colors.primary,
+            paddingTop: Math.max(insets.top, 12),
+            paddingBottom: 14,
+            borderBottomLeftRadius: 16,
+            borderBottomRightRadius: 16,
+          },
+        ]}
+      >
+        <View style={styles.headerRow}>
+          <TouchableOpacity onPress={() => router.back()} style={styles.navBtn}>
+            <Ionicons name="arrow-back" size={22} color="#fff" />
+          </TouchableOpacity>
+          <BaseText variant="h2" style={styles.headerTitle}>
+            Đặt hàng & Công nợ
+          </BaseText>
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={styles.navBtn}>
+            <Ionicons name="home-outline" size={20} color="#fff" />
+          </TouchableOpacity>
+        </View>
       </View>
 
       {/* Selectors Bar */}
@@ -1204,14 +1219,16 @@ export default function CreateOrderScreen() {
       <Modal visible={checkoutModalVisible} animationType="slide">
         <View style={{ flex: 1, backgroundColor: '#f8fafc' }}>
           {/* Custom Header (Dome shape) */}
-          <View style={[styles.headerBar, { backgroundColor: colors.primary }]}>
-            <TouchableOpacity onPress={() => setCheckoutModalVisible(false)} style={styles.headerBackBtn}>
-              <Ionicons name="close" size={24} color="#fff" />
-            </TouchableOpacity>
-            <BaseText variant="h2" style={styles.headerTitle}>
-              Hoàn tất thanh toán đơn
-            </BaseText>
-            <View style={{ width: 40 }} />
+          <View style={[styles.headerBar, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top, 12), paddingBottom: 14 }]}>
+            <View style={styles.headerRow}>
+              <TouchableOpacity onPress={() => setCheckoutModalVisible(false)} style={styles.navBtn}>
+                <Ionicons name="close" size={22} color="#fff" />
+              </TouchableOpacity>
+              <BaseText variant="h2" style={styles.headerTitle}>
+                Hoàn tất thanh toán đơn
+              </BaseText>
+              <View style={{ width: 36 }} />
+            </View>
           </View>
 
           <ScrollView contentContainerStyle={{ padding: spacing.md, paddingBottom: 120 }}>
@@ -1575,27 +1592,31 @@ const styles = StyleSheet.create({
     flex: 1,
   },
   headerBar: {
-    height: 110,
+    paddingHorizontal: 16,
+    borderBottomLeftRadius: 16,
+    borderBottomRightRadius: 16,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
+  },
+  headerRow: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    borderBottomLeftRadius: 24,
-    borderBottomRightRadius: 24,
-    paddingTop: 20,
-    elevation: 6,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 3 },
-    shadowOpacity: 0.15,
-    shadowRadius: 4,
   },
-  headerBackBtn: {
-    padding: 8,
-    marginLeft: -8,
+  navBtn: {
+    width: 36,
+    height: 36,
+    borderRadius: 18,
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   headerTitle: {
     color: '#fff',
-    fontWeight: 'bold',
+    fontWeight: '800',
+    fontSize: 18,
   },
   selectorsBarContainer: {
     flexDirection: 'row',
