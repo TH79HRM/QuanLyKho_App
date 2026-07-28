@@ -10,11 +10,13 @@ import { useAuth } from '../../hooks/useAuth';
 interface Props {
   title?: string;
   message?: string;
+  showHeader?: boolean;
 }
 
 export default function NoPermissionGuard({
   title = 'Không có quyền truy cập',
   message = 'Tài khoản của bạn không được cấp quyền truy cập màn hình này. Vui lòng liên hệ Quản trị viên để được hỗ trợ mở quyền.',
+  showHeader = true,
 }: Props) {
   const router = useRouter();
   const insets = useSafeAreaInsets();
@@ -24,15 +26,17 @@ export default function NoPermissionGuard({
   return (
     <View style={[styles.container, { backgroundColor: '#F8FAFC' }]}>
       {/* Top Header */}
-      <View style={[styles.headerTop, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top + 8, 44) }]}>
-        <TouchableOpacity activeOpacity={0.8} onPress={() => router.back()} style={styles.backBtn}>
-          <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
-        </TouchableOpacity>
-        <BaseText variant="h2" style={styles.headerTitle}>
-          {title}
-        </BaseText>
-        <View style={{ width: 32 }} />
-      </View>
+      {showHeader && (
+        <View style={[styles.headerTop, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top + 8, 44) }]}>
+          <TouchableOpacity activeOpacity={0.8} onPress={() => router.back()} style={styles.backBtn}>
+            <Ionicons name="arrow-back" size={24} color="#FFFFFF" />
+          </TouchableOpacity>
+          <BaseText variant="h2" style={styles.headerTitle}>
+            {title}
+          </BaseText>
+          <View style={{ width: 32 }} />
+        </View>
+      )}
 
       {/* Main Guard Card */}
       <View style={styles.content}>

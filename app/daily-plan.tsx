@@ -2034,16 +2034,29 @@ export default function DailyPlanScreen() {
                 </View>
               </View>
 
-              {/* Nút BÁO CÁO GIỮA NGÀY */}
+              {/* Nút BÁO CÁO GIỮA NGÀY (Màu xanh nổi bật khi đến giờ) */}
               <TouchableOpacity
-                style={[S.actionBtn, { height: 64, backgroundColor: colors.primary + '10', borderColor: colors.primary + '30', borderWidth: 1, borderRadius: 14, marginTop: 24 }]}
+                style={[
+                  S.actionBtn,
+                  {
+                    height: 58,
+                    backgroundColor: colors.primary,
+                    borderRadius: 14,
+                    marginTop: 24,
+                    shadowColor: colors.primary,
+                    shadowOffset: { width: 0, height: 4 },
+                    shadowOpacity: 0.25,
+                    shadowRadius: 8,
+                    elevation: 4,
+                  },
+                ]}
                 onPress={() => setShowMidDayForm(true)}
                 activeOpacity={0.8}
               >
-                <BaseText style={{ color: colors.primary, fontSize: 15, fontWeight: '800', letterSpacing: 0.5 }}>
+                <BaseText style={{ color: '#FFFFFF', fontSize: 15.5, fontWeight: '800', letterSpacing: 0.5 }}>
                   BÁO CÁO GIỮA NGÀY
                 </BaseText>
-                <BaseText style={{ color: '#64748b', fontSize: 11.5, fontWeight: '600', marginTop: 3 }}>
+                <BaseText style={{ color: 'rgba(255, 255, 255, 0.85)', fontSize: 11.5, fontWeight: '600', marginTop: 2 }}>
                   Bắt đầu từ {midDayTimeLabel}
                 </BaseText>
               </TouchableOpacity>

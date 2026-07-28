@@ -22,8 +22,10 @@ import { useRouter } from 'expo-router';
 
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 import api from '../../services/api';
 
 export default function HomeScreen() {
@@ -31,6 +33,7 @@ export default function HomeScreen() {
   const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
 
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
@@ -250,6 +253,7 @@ export default function HomeScreen() {
   };
 
   const fetchDashboardData = async () => {
+    if (!hasPermission('dashboard:view')) return;
     try {
       const response = await api.get('/warehouses/dashboard-overview');
       if (response.data.status === 'success') {
@@ -288,27 +292,30 @@ export default function HomeScreen() {
         setChartDataWeekly(execData.chartDataWeekly || []);
         setChartDataMonthly(execData.chartDataMonthly || []);
       }
-      await fetchNotifications();
     } catch (error) {
       console.warn('Failed to fetch dashboard data:', error);
-      Toast.show({
-        type: 'error',
-        text1: 'Lỗi tải dữ liệu',
-        text2: 'Không thể kết nối đến server để lấy số liệu thực tế.',
-      });
     }
   };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchDashboardData();
+    const tasks: Promise<any>[] = [fetchNotifications()];
+    if (hasPermission('dashboard:view')) {
+      tasks.push(fetchDashboardData());
+    }
+    await Promise.all(tasks);
     setRefreshing(false);
   };
 
   useEffect(() => {
     setLoading(true);
-    fetchDashboardData().finally(() => setLoading(false));
-  }, []);
+    fetchNotifications();
+    if (hasPermission('dashboard:view')) {
+      fetchDashboardData().finally(() => setLoading(false));
+    } else {
+      setLoading(false);
+    }
+  }, [hasPermission]);
 
   const getOrderStatusColor = (status: string) => {
     switch (status.toUpperCase()) {
@@ -323,7 +330,7 @@ export default function HomeScreen() {
     }
   };
 
-  if (loading) {
+  if (loading || loadingPermissions) {
     return (
       <View style={[styles.loaderContainer, { backgroundColor: '#F4F6F8' }]}>
         <ActivityIndicator size="large" color={colors.primary} />
@@ -333,6 +340,7 @@ export default function HomeScreen() {
       </View>
     );
   }
+
 
   return (
     <ScrollView
@@ -373,7 +381,16 @@ export default function HomeScreen() {
       </View>
 
       {/* Main content body */}
-      <View style={{ padding: spacing.md }}>
+      {!loadingPermissions && !hasPermission('dashboard:view') ? (
+        <View style={{ padding: spacing.md }}>
+          <NoPermissionGuard
+            showHeader={false}
+            title="Trang chủ & Báo cáo tổng quan"
+            message="Tài khoản của bạn không được cấp quyền xem các biểu đồ và chỉ số tổng quan hệ thống."
+          />
+        </View>
+      ) : (
+        <View style={{ padding: spacing.md }}>
 
         {/* Row of 4 KPI stats cards (2x2 Grid) */}
         <View style={styles.gridContainer}>
@@ -881,6 +898,164 @@ export default function HomeScreen() {
           )}
         </BaseCard>
 
+
+
+        {/* Top Sales tháng này */}
+        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
+          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
+            Top Sales tháng này
+          </BaseText>
+
+          {/* Table Header */}
+          <View style={styles.tableHeaderRow}>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.2, fontWeight: '700' }]}>Nhân viên</BaseText>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số</BaseText>
+          </View>
+
+          {/* Table Rows */}
+          {(() => {
+            const salesData = lists.topSales.length > 0 ? lists.topSales.map((s: any) => ({
+              name: s.name || 'Nhân viên Sales',
+              region: s.region || 'Toàn quốc',
+              value: s.value || 0
+            })) : [];
+
+            if (salesData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu Sales trong tháng</BaseText>
+                </View>
+              );
+            }
+
+            return salesData.slice(0, 5).map((sale: any, idx: number) => (
+              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
+                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
+                  {idx + 1}
+                </BaseText>
+                <View style={{ flex: 2.2 }}>
+                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
+                    {sale.name}
+                  </BaseText>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
+                    {sale.region}
+                  </BaseText>
+                </View>
+                <BaseText variant="caption" style={{ flex: 1.5, fontWeight: '800', color: colors.primary, textAlign: 'right', fontSize: 12 }}>
+                  {formatCurrency(sale.value)}
+                </BaseText>
+              </View>
+            ));
+          })()}
+        </BaseCard>
+
+        {/* Top 10 sản phẩm bán chạy */}
+        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
+          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
+            Sản phẩm bán chạy
+          </BaseText>
+
+          {/* Table Header */}
+          <View style={styles.tableHeaderRow}>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.0, fontWeight: '700' }]}>Sản phẩm & SKU</BaseText>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.3, fontWeight: '700' }]}>Danh mục</BaseText>
+            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số / Tồn</BaseText>
+          </View>
+
+          {/* Table Rows */}
+          {(() => {
+            const productsData = lists.topProducts.length > 0 ? lists.topProducts.map((p: any) => ({
+              name: p.name || 'Sản phẩm',
+              sku: p.sku || 'N/A',
+              category: p.category || 'Khác',
+              revenue: p.revenue || 0,
+              stock: p.stock || 0
+            })) : [];
+
+            if (productsData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu sản phẩm bán chạy</BaseText>
+                </View>
+              );
+            }
+
+            return productsData.slice(0, 5).map((prod: any, idx: number) => (
+              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
+                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
+                  {idx + 1}
+                </BaseText>
+                <View style={{ flex: 2.0, paddingRight: 4 }}>
+                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }} numberOfLines={2}>
+                    {prod.name}
+                  </BaseText>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
+                    SKU: {prod.sku}
+                  </BaseText>
+                </View>
+                <BaseText variant="caption" color="textSecondary" style={{ flex: 1.3, fontSize: 10.5 }} numberOfLines={2}>
+                  {prod.category}
+                </BaseText>
+                <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
+                  <BaseText variant="caption" style={{ fontWeight: '800', color: colors.primary, fontSize: 11.5, textAlign: 'right' }}>
+                    {formatCurrency(prod.revenue)}
+                  </BaseText>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1, textAlign: 'right' }}>
+                    Tồn: {prod.stock.toLocaleString('vi-VN')}
+                  </BaseText>
+                </View>
+              </View>
+            ));
+          })()}
+        </BaseCard>
+
+        {/* Công nợ quá hạn */}
+        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.lg, paddingHorizontal: 12 }]}>
+          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
+            <Ionicons name="warning-outline" size={18} color="#D32F2F" style={{ marginRight: 6 }} />
+            <BaseText variant="h3" style={{ fontWeight: '800', color: '#D32F2F' }}>
+              Công nợ quá hạn
+            </BaseText>
+          </View>
+
+          {(() => {
+            const debtsData = lists.overdueDebts.length > 0 ? lists.overdueDebts.map((d: any) => ({
+              customerName: d.customerName || 'Khách hàng',
+              limit: d.limit || 0,
+              remainingAmount: d.remainingAmount || 0
+            })) : [];
+
+            if (debtsData.length === 0) {
+              return (
+                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
+                  <BaseText variant="caption" color="textSecondary">Không có công nợ quá hạn</BaseText>
+                </View>
+              );
+            }
+
+            return debtsData.map((debt: any, idx: number) => (
+              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0', paddingVertical: 10 }]}>
+                <View style={{ flex: 1 }}>
+                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
+                    {debt.customerName}
+                  </BaseText>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
+                    Hạn mức: {formatCurrency(debt.limit)}
+                  </BaseText>
+                </View>
+                <BaseText variant="caption" style={{ fontWeight: '900', color: '#D32F2F', fontSize: 12.5, textAlign: 'right' }}>
+                  {formatCurrency(debt.remainingAmount)}
+                </BaseText>
+              </View>
+            ));
+          })()}
+        </BaseCard>
+
+      </View>
+      )}
+
         {/* Full-screen Detailed Order View Modal (Giao diện đẳng cấp, hiện đại, màu sắc nổi bật) */}
         <Modal
           visible={detailVisible}
@@ -981,69 +1156,20 @@ export default function HomeScreen() {
                       <Ionicons name="business" size={16} color="#FFFFFF" />
                     </View>
                     <View style={{ flex: 1, marginLeft: 12 }}>
-                      <BaseText variant="caption" style={{ color: '#94A3B8', fontWeight: 'bold', fontSize: 9.5 }}>TÊN ĐƠN VỊ / KHÁCH HÀNG</BaseText>
-                      <BaseText variant="body" style={{ fontWeight: '800', color: '#0F172A', marginTop: 1, fontSize: 13.5 }}>
-                        {selectedOrderDetails.customerId?.name || 'Công ty Nhật Anh'}
+                      <BaseText variant="body" style={{ fontWeight: '800', color: '#1E293B', fontSize: 13.5 }}>
+                        {selectedOrderDetails.customerId?.name || selectedOrderDetails.customerName || 'Khách vãng lai'}
                       </BaseText>
-                      <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1 }}>
-                        Mã: {selectedOrderDetails.customerId?.code || 'BL-001'} • ĐT: {selectedOrderDetails.customerId?.phone || '0987654321'}
+                      <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2, fontSize: 11 }}>
+                        SĐT: {selectedOrderDetails.customerId?.phone || 'Chưa cập nhật'}
                       </BaseText>
-                    </View>
-                  </View>
-                  <View style={[styles.customerRowItemPremium, { marginTop: 12, borderTopWidth: 0.5, borderTopColor: '#E2E8F0', paddingTop: 12 }]}>
-                    <View style={[styles.customerIconCircle, { backgroundColor: '#2563EB' }]}>
-                      <Ionicons name="location" size={16} color="#FFFFFF" />
-                    </View>
-                    <View style={{ flex: 1, marginLeft: 12 }}>
-                      <BaseText variant="caption" style={{ color: '#94A3B8', fontWeight: 'bold', fontSize: 9.5 }}>ĐỊA CHỈ GIAO HÀNG</BaseText>
-                      <BaseText variant="body" style={{ fontWeight: '600', color: '#334155', fontSize: 12, marginTop: 1 }}>
-                        {selectedOrderDetails.customerId?.address || '456 Nguyễn Huệ, Quận 1, TP HCM'}
+                      <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 11 }}>
+                        Địa chỉ: {selectedOrderDetails.customerId?.address || 'Việt Nam'}
                       </BaseText>
                     </View>
                   </View>
                 </BaseCard>
 
-                {/* Order Items Table Section */}
-                <BaseText variant="h3" style={styles.sectionHeaderTitlePremium}>
-                  Chi tiết sản phẩm ({selectedOrderDetails.items?.length || 0})
-                </BaseText>
-                <View style={styles.itemsCardContainer}>
-                  {selectedOrderDetails.items?.map((item: any, index: number) => {
-                    const price = item.price || 0;
-                    const qty = item.quantityOrdered || item.quantity || 0;
-                    const discount = item.discount || item.discountAmount || 0;
-                    const subtotal = item.totalAmount || item.subtotal || (price * qty - discount);
 
-                    return (
-                      <View key={index} style={[styles.productItemCard, { borderLeftColor: colors.primary }]}>
-                        <View style={styles.productBadgeLeft}>
-                          <Ionicons name="cube-outline" size={18} color={colors.primary} />
-                        </View>
-                        <View style={{ flex: 1, marginLeft: 10 }}>
-                          <BaseText variant="body" style={{ fontWeight: '800', color: '#1E293B', fontSize: 13 }}>
-                            {item.productId?.name || 'Sản phẩm không xác định'}
-                          </BaseText>
-                          <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2, fontSize: 10 }}>
-                            SKU: {item.productId?.sku || 'N/A'} • Đơn vị: {item.productId?.unit || 'Đơn vị'}
-                          </BaseText>
-                          <View style={styles.priceCalculationRow}>
-                            <BaseText variant="caption" style={{ fontWeight: '700', color: '#475569', fontSize: 11 }}>
-                              {formatCurrency(price)} x {qty}
-                            </BaseText>
-                            {discount > 0 && (
-                              <BaseText variant="caption" style={{ color: '#EF4444', fontWeight: '700', fontSize: 10 }}>
-                                C.Khấu: -{formatCurrency(discount)}
-                              </BaseText>
-                            )}
-                            <BaseText variant="body" style={{ fontWeight: '900', color: colors.primary, fontSize: 13.5 }}>
-                              {formatCurrency(subtotal)}
-                            </BaseText>
-                          </View>
-                        </View>
-                      </View>
-                    );
-                  })}
-                </View>
 
                 {/* Financial Summary Card */}
                 <BaseCard style={[styles.detailCardPremium, { marginTop: 4, backgroundColor: '#FFFFFF' }]}>
@@ -1075,12 +1201,18 @@ export default function HomeScreen() {
                 <BaseText variant="h3" style={styles.sectionHeaderTitlePremium}>
                   Lịch sử xử lý đơn (Realtime Tracking)
                 </BaseText>
-                <BaseCard style={[styles.detailCardPremium, { marginBottom: 32 }]}>
+                <BaseCard style={[styles.detailCardPremium, { marginBottom: 16 }]}>
                   {selectedOrderDetails.trackingLogs && selectedOrderDetails.trackingLogs.length > 0 ? (
                     selectedOrderDetails.trackingLogs.map((log: any, index: number) => {
-                      const logDate = log.createdAt ? new Date(log.createdAt) : new Date();
-                      const logTime = logDate.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-                      const logDay = logDate.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+                      const logDate = log.updatedAt ? new Date(log.updatedAt) : log.createdAt ? new Date(log.createdAt) : new Date();
+                      const hours = String(logDate.getHours()).padStart(2, '0');
+                      const minutes = String(logDate.getMinutes()).padStart(2, '0');
+                      const day = String(logDate.getDate()).padStart(2, '0');
+                      const month = String(logDate.getMonth() + 1).padStart(2, '0');
+                      const year = logDate.getFullYear();
+
+                      const logTime = `${hours}:${minutes}`;
+                      const logDay = `${day}/${month}/${year}`;
                       const isLast = index === selectedOrderDetails.trackingLogs.length - 1;
 
                       return (
@@ -1304,161 +1436,6 @@ export default function HomeScreen() {
             </View>
           </View>
         </Modal>
-
-        {/* Top Sales tháng này */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
-          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
-            Top Sales tháng này
-          </BaseText>
-
-          {/* Table Header */}
-          <View style={styles.tableHeaderRow}>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.2, fontWeight: '700' }]}>Nhân viên</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số</BaseText>
-          </View>
-
-          {/* Table Rows */}
-          {(() => {
-            const salesData = lists.topSales.length > 0 ? lists.topSales.map((s: any) => ({
-              name: s.name || 'Nhân viên Sales',
-              region: s.region || 'Toàn quốc',
-              value: s.value || 0
-            })) : [];
-
-            if (salesData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu Sales trong tháng</BaseText>
-                </View>
-              );
-            }
-
-            return salesData.slice(0, 5).map((sale: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
-                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
-                  {idx + 1}
-                </BaseText>
-                <View style={{ flex: 2.2 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
-                    {sale.name}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    {sale.region}
-                  </BaseText>
-                </View>
-                <BaseText variant="caption" style={{ flex: 1.5, fontWeight: '800', color: colors.primary, textAlign: 'right', fontSize: 12 }}>
-                  {formatCurrency(sale.value)}
-                </BaseText>
-              </View>
-            ));
-          })()}
-        </BaseCard>
-
-        {/* Top 10 sản phẩm bán chạy */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
-          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
-            Sản phẩm bán chạy
-          </BaseText>
-
-          {/* Table Header */}
-          <View style={styles.tableHeaderRow}>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.0, fontWeight: '700' }]}>Sản phẩm & SKU</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.3, fontWeight: '700' }]}>Danh mục</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số / Tồn</BaseText>
-          </View>
-
-          {/* Table Rows */}
-          {(() => {
-            const productsData = lists.topProducts.length > 0 ? lists.topProducts.map((p: any) => ({
-              name: p.name || 'Sản phẩm',
-              sku: p.sku || 'N/A',
-              category: p.category || 'Khác',
-              revenue: p.revenue || 0,
-              stock: p.stock || 0
-            })) : [];
-
-            if (productsData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu sản phẩm bán chạy</BaseText>
-                </View>
-              );
-            }
-
-            return productsData.slice(0, 5).map((prod: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
-                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
-                  {idx + 1}
-                </BaseText>
-                <View style={{ flex: 2.0, paddingRight: 4 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }} numberOfLines={2}>
-                    {prod.name}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    SKU: {prod.sku}
-                  </BaseText>
-                </View>
-                <BaseText variant="caption" color="textSecondary" style={{ flex: 1.3, fontSize: 10.5 }} numberOfLines={2}>
-                  {prod.category}
-                </BaseText>
-                <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: colors.primary, fontSize: 11.5, textAlign: 'right' }}>
-                    {formatCurrency(prod.revenue)}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1, textAlign: 'right' }}>
-                    Tồn: {prod.stock.toLocaleString('vi-VN')}
-                  </BaseText>
-                </View>
-              </View>
-            ));
-          })()}
-        </BaseCard>
-
-        {/* Công nợ quá hạn */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.lg, paddingHorizontal: 12 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
-            <Ionicons name="warning-outline" size={18} color="#D32F2F" style={{ marginRight: 6 }} />
-            <BaseText variant="h3" style={{ fontWeight: '800', color: '#D32F2F' }}>
-              Công nợ quá hạn
-            </BaseText>
-          </View>
-
-          {(() => {
-            const debtsData = lists.overdueDebts.length > 0 ? lists.overdueDebts.map((d: any) => ({
-              customerName: d.customerName || 'Khách hàng',
-              limit: d.limit || 0,
-              remainingAmount: d.remainingAmount || 0
-            })) : [];
-
-            if (debtsData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Không có công nợ quá hạn</BaseText>
-                </View>
-              );
-            }
-
-            return debtsData.map((debt: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0', paddingVertical: 10 }]}>
-                <View style={{ flex: 1 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
-                    {debt.customerName}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    Hạn mức: {formatCurrency(debt.limit)}
-                  </BaseText>
-                </View>
-                <BaseText variant="caption" style={{ fontWeight: '900', color: '#D32F2F', fontSize: 12.5, textAlign: 'right' }}>
-                  {formatCurrency(debt.remainingAmount)}
-                </BaseText>
-              </View>
-            ));
-          })()}
-        </BaseCard>
-
-      </View>
     </ScrollView>
   );
 }
@@ -1811,6 +1788,36 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
     alignItems: 'center',
     justifyContent: 'center',
+  },
+  tableHeaderPremium: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#F1F5F9',
+    paddingVertical: 8,
+    paddingHorizontal: 10,
+    borderTopLeftRadius: 10,
+    borderTopRightRadius: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#E2E8F0',
+  },
+  thTextPremium: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#64748B',
+    letterSpacing: 0.5,
+  },
+  tableRowPremium: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    paddingVertical: 10,
+    paddingHorizontal: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F1F5F9',
+  },
+  itemThumbPremium: {
+    width: 32,
+    height: 32,
+    borderRadius: 6,
   },
   itemsCardContainer: {
     marginBottom: 12,
