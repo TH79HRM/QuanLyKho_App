@@ -767,12 +767,17 @@ const mockDetailInventory: InventoryDetailItem[] = [
 const ITEMS_PER_PAGE = 5;
 const PRODS_PER_PAGE = 5;
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function InventoryScreen() {
   const { t } = useTranslation();
   const { colors, spacing } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const userBranchId = (user?.branchId as any)?._id || user?.branchId;
   const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
@@ -1332,6 +1337,15 @@ export default function InventoryScreen() {
       </View>
     );
   };
+
+  if (!loadingPermissions && !hasPermission('inventory:view')) {
+    return (
+      <NoPermissionGuard
+        title="Xem tồn kho"
+        message="Tài khoản của bạn không có quyền xem dữ liệu tồn kho hệ thống."
+      />
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: colors.background, paddingBottom: insets.bottom }]}>

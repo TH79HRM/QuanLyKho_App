@@ -37,11 +37,16 @@ const LEAVE_TYPES = [
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function LeaveScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   // Tab State
   const [activeTab, setActiveTab] = useState<'create' | 'list'>('create');
@@ -178,6 +183,15 @@ export default function LeaveScreen() {
         return { bg: '#FFF8E1', text: '#F57F17', label: 'Chờ duyệt' };
     }
   };
+
+  if (!loadingPermissions && !hasPermission('leave:view_list') && !hasPermission('leave:create')) {
+    return (
+      <NoPermissionGuard
+        title="Đơn nghỉ phép"
+        message="Tài khoản của bạn không được cấp quyền quản lý đơn xin nghỉ phép."
+      />
+    );
+  }
 
   return (
     <View style={[S.root, { backgroundColor: colors.primary }]}>

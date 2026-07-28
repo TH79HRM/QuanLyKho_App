@@ -43,11 +43,16 @@ const pad2 = (n: number) => String(n).padStart(2, '0');
 
 const { width } = Dimensions.get('window');
 
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
+
 export default function AttendanceScreen() {
   const { colors } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   /* ─── Clock ─── */
   const [now, setNow] = useState(new Date());
@@ -336,6 +341,14 @@ export default function AttendanceScreen() {
   const clockStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
   const weekDay = now.toLocaleDateString('vi-VN', { weekday: 'long' });
   const dateStr2 = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
+  if (!loadingPermissions && !hasPermission('attendance:view')) {
+    return (
+      <NoPermissionGuard
+        title="Chấm công & Ca làm"
+        message="Tài khoản của bạn không được cấp quyền xem dữ liệu chấm công."
+      />
+    );
+  }
 
   return (
     <View style={S.root}>
@@ -416,12 +429,12 @@ export default function AttendanceScreen() {
           ) : working ? (
             <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
               <TouchableOpacity 
-                style={[S.fingerprintCircle, { backgroundColor: '#d32f2f', shadowColor: '#d32f2f' }]} 
+                style={[S.fingerprintCircle, { backgroundColor: colors.primary, shadowColor: colors.primary }]} 
                 onPress={handleCheckOut} 
                 activeOpacity={0.85}
               >
                 <Ionicons name="finger-print-outline" size={44} color="#ffffff" />
-                <BaseText style={S.circleTitle}>CHẤM CÔNG RA</BaseText>
+                <BaseText style={S.circleTitle}>ĐÃ VÀO CA</BaseText>
                 <BaseText style={S.circleSub}>Đã vào: {todayLog?.checkInTime || '08:00 AM'}</BaseText>
               </TouchableOpacity>
             </Animated.View>

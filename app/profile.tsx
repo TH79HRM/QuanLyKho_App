@@ -365,6 +365,23 @@ export default function ProfileScreen() {
               </View>
               <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
             </TouchableOpacity>
+
+            {/* Option: Phân quyền ứng dụng (Mobile App Permissions - Chỉ SUPER_ADMIN & DIRECTOR) */}
+            {(user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR') && (
+              <TouchableOpacity
+                style={styles.settingsItemRow}
+                activeOpacity={0.7}
+                onPress={() => router.push('/app-permissions' as any)}
+              >
+                <View style={styles.settingsItemLeft}>
+                  <Ionicons name="shield-checkmark-outline" size={20} color={colors.primary} />
+                  <BaseText variant="body" style={[styles.settingsItemLabel, { fontWeight: '700', color: colors.primary }]}>
+                    Phân quyền ứng dụng di động
+                  </BaseText>
+                </View>
+                <Ionicons name="chevron-forward" size={16} color={colors.primary} />
+              </TouchableOpacity>
+            )}
           </View>
 
           <View style={styles.divider} />

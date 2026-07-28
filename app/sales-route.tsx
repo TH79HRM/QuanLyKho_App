@@ -59,12 +59,17 @@ const getFullImageUrl = (imagePath: string | null | undefined) => {
   return `${cleanBase}/${cleanPath}`;
 };
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function SalesRouteScreen() {
   const { colors } = useTheme();
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const mapRef = useRef<MapView | null>(null);
   const scrollViewRef = useRef<ScrollView | null>(null);
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   // States
   const [loading, setLoading] = useState(true);
@@ -304,6 +309,15 @@ export default function SalesRouteScreen() {
       scrollViewRef.current.scrollTo({ y: idx * 86, animated: true });
     }
   };
+
+  if (!loadingPermissions && !hasPermission('sales_route:view')) {
+    return (
+      <NoPermissionGuard
+        title="Tuyến bán hàng & GPS"
+        message="Tài khoản của bạn không có quyền xem dữ liệu tuyến bán hàng & vị trí GPS."
+      />
+    );
+  }
 
   return (
     <View style={[S.container, { paddingBottom: insets.bottom }]}>

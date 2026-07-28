@@ -18,8 +18,10 @@ import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
 import { CameraView, useCameraPermissions } from 'expo-camera';
 import BaseText from '../components/ui/BaseText';
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
+import { useAppPermissions } from '../hooks/useAppPermissions';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
 
@@ -28,7 +30,9 @@ export default function StocktakeScreen() {
   const router = useRouter();
   const { colors } = useTheme();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
   const mainScrollRef = useRef<ScrollView>(null);
+
 
   // Branch & Warehouse State
   const [branches, setBranches] = useState<any[]>([]);
@@ -361,6 +365,15 @@ export default function StocktakeScreen() {
       setSubmitting(false);
     }
   };
+
+  if (!loadingPermissions && !hasPermission('stocktake:create')) {
+    return (
+      <NoPermissionGuard
+        title="Tạo phiếu kiểm kê kho"
+        message="Tài khoản của bạn không có quyền tạo phiếu kiểm kê kho. Vui lòng liên hệ Quản trị viên để được cấp quyền."
+      />
+    );
+  }
 
   return (
     <KeyboardAvoidingView behavior={Platform.OS === 'ios' ? 'padding' : undefined} style={{ flex: 1 }}>

@@ -19,9 +19,11 @@ import dayjs from 'dayjs';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import BaseText from '../../components/ui/BaseText';
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
 import ImageZoomModal from '../../components/ui/ImageZoomModal';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 

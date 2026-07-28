@@ -95,11 +95,16 @@ interface CartItem {
   total: number;
 }
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function CreateOrderScreen() {
   const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
   const insets = useSafeAreaInsets();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const userBranchId = (user?.branchId as any)?._id || user?.branchId;
   const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
@@ -705,6 +710,15 @@ export default function CreateOrderScreen() {
       </View>
     );
   };
+
+  if (!loadingPermissions && !hasPermission('order:create')) {
+    return (
+      <NoPermissionGuard
+        title="Tạo đơn hàng"
+        message="Tài khoản của bạn không được cấp quyền tạo mới đơn hàng."
+      />
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: '#f8fafc', paddingBottom: insets.bottom }]}>

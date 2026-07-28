@@ -17,6 +17,7 @@ import { useTranslation } from 'react-i18next';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 import BaseText from '../../components/ui/BaseText';
 import { API_URL } from '../../src/config/env';
 
@@ -37,8 +38,10 @@ export default function TabLayout() {
   const { t } = useTranslation();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
+  const { hasPermission } = useAppPermissions();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const isSuperAdminOrDirector = user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR';
 
   const [moreVisible, setMoreVisible] = useState(false);
   const slideAnim = useRef(new Animated.Value(SCREEN_WIDTH)).current; // Start off-screen right
@@ -229,21 +232,22 @@ export default function TabLayout() {
 
               {/* QUẢN LÝ KINH DOANH */}
               {renderSectionHeader('QUẢN LÝ KINH DOANH')}
-              {renderItemRow('ribbon-outline', 'KPI & Hoa hồng', () => navigateTo('/customers'))}
-              {renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
-              {renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
+              {hasPermission('kpi:view') && renderItemRow('ribbon-outline', 'KPI & Hoa hồng', () => navigateTo('/customers'))}
+              {hasPermission('sales_route:view') && renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
+              {hasPermission('leave:view_list') && renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
 
               {/* QUẢN LÝ KHO */}
               {renderSectionHeader('QUẢN LÝ KHO')}
-              {renderItemRow('list-outline', 'Danh sách phiếu kiểm kê', () => navigateTo('/stocktake-list'))}
-              {renderItemRow('clipboard-outline', 'Tạo phiếu kiểm kê mới', () => navigateTo('/stocktake'))}
-              {renderItemRow('swap-horizontal-outline', 'Luân chuyển kho nội bộ', () => navigateTo('/transfers'))}
-              {renderItemRow('cube-outline', 'Xem tồn kho', () => navigateTo('/inventory'))}
-              {renderItemRow('barcode-outline', 'Quét Barcode Kho', () => navigateTo('/barcode-scan'))}
+              {hasPermission('stocktake:view_list') && renderItemRow('list-outline', 'Danh sách phiếu kiểm kê', () => navigateTo('/stocktake-list'))}
+              {hasPermission('stocktake:create') && renderItemRow('clipboard-outline', 'Tạo phiếu kiểm kê mới', () => navigateTo('/stocktake'))}
+              {hasPermission('transfer:view_list') && renderItemRow('swap-horizontal-outline', 'Luân chuyển kho nội bộ', () => navigateTo('/transfers'))}
+              {hasPermission('inventory:view') && renderItemRow('cube-outline', 'Xem tồn kho', () => navigateTo('/inventory'))}
+              {hasPermission('barcode:scan') && renderItemRow('barcode-outline', 'Quét Barcode Kho', () => navigateTo('/barcode-scan'))}
 
-              {/* CÁ NHÂN */}
-              {renderSectionHeader('CÁ NHÂN')}
+              {/* CÁ NHÂN & HỆ THỐNG */}
+              {renderSectionHeader('CÁ NHÂN & HỆ THỐNG')}
               {renderItemRow('settings-outline', 'Cài đặt tài khoản', () => navigateTo('/profile'))}
+              {isSuperAdminOrDirector && renderItemRow('shield-checkmark-outline', 'Phân quyền ứng dụng di động', () => navigateTo('/app-permissions'))}
 
             </ScrollView>
           </Animated.View>

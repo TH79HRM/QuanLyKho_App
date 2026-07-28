@@ -21,6 +21,8 @@ import Toast from 'react-native-toast-message';
 import ImageZoomModal from '../../components/ui/ImageZoomModal';
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 import { useTheme } from '../../hooks/useTheme';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
@@ -65,6 +67,8 @@ export default function OrdersScreen() {
   const router = useRouter();
   const { colors, spacing, borderRadius } = useTheme();
   const insets = useSafeAreaInsets();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const [orders, setOrders] = useState<Order[]>([]);
   const [loading, setLoading] = useState(false);
@@ -236,6 +240,7 @@ export default function OrdersScreen() {
   // Pagination & Filter States
   const [page, setPage] = useState(1);
   const [total, setTotal] = useState(0);
+  const totalPages = Math.max(1, Math.ceil(total / 10));
   const [searchQuery, setSearchQuery] = useState('');
   const [debouncedSearch, setDebouncedSearch] = useState('');
   const [selectedStatus, setSelectedStatus] = useState<string>('ALL'); // 'ALL', 'PENDING', 'SHIPPING', 'COMPLETED', 'CANCELLED'
@@ -474,7 +479,14 @@ export default function OrdersScreen() {
     );
   };
 
-  const totalPages = Math.ceil(total / 10) || 1;
+  if (!loadingPermissions && !hasPermission('order:view_list')) {
+    return (
+      <NoPermissionGuard
+        title="Quản lý Đơn hàng"
+        message="Tài khoản của bạn không được cấp quyền xem danh sách đơn hàng."
+      />
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: '#f8fafc' }]}>
@@ -869,7 +881,7 @@ export default function OrdersScreen() {
                 </View>
                 <View style={[styles.summaryRowPremium, { marginTop: 8 }]}>
                   <BaseText variant="caption" style={{ color: '#64748B', fontWeight: 'bold', fontSize: 10 }}>CHIẾT KHẤU ĐƠN</BaseText>
-                  <BaseText variant="body" style={{ fontWeight: '700', color: '#EF4444' }}>-{formatCurrency(selectedOrderDetails.discountAmount)}</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: '700', color: '#991B1B' }}>-{formatCurrency(selectedOrderDetails.discountAmount)}</BaseText>
                 </View>
                 <View style={[styles.summaryRowPremium, { marginTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 10 }]}>
                   <BaseText variant="body" style={{ fontWeight: '800', color: '#0F172A', fontSize: 12.5 }}>PHẢI THANH TOÁN</BaseText>
@@ -880,8 +892,8 @@ export default function OrdersScreen() {
                   <BaseText variant="body" style={{ fontWeight: '800', color: '#10B981' }}>{formatCurrency(selectedOrderDetails.paidAmount)}</BaseText>
                 </View>
                 <View style={[styles.summaryRowPremium, { marginTop: 8 }]}>
-                  <BaseText variant="body" style={{ fontWeight: '800', color: '#D32F2F', fontSize: 12.5 }}>NỢ GHI NHẬN</BaseText>
-                  <BaseText variant="body" style={{ fontWeight: '900', color: '#D32F2F', fontSize: 14 }}>
+                  <BaseText variant="body" style={{ fontWeight: '800', color: '#991B1B', fontSize: 12.5 }}>NỢ GHI NHẬN</BaseText>
+                  <BaseText variant="body" style={{ fontWeight: '900', color: '#991B1B', fontSize: 14 }}>
                     {formatCurrency(Math.max(0, (selectedOrderDetails.finalAmount || 0) - (selectedOrderDetails.paidAmount || 0)))}
                   </BaseText>
                 </View>
@@ -1486,7 +1498,7 @@ const styles = StyleSheet.create({
     backgroundColor: '#10B981',
   },
   btnDanger: {
-    backgroundColor: '#EF4444',
+    backgroundColor: '#991B1B',
   },
   detailBtnText: {
     color: '#fff',

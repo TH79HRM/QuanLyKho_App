@@ -83,11 +83,16 @@ const getCurvePath = (points: { x: number; y: number }[]) => {
   return d;
 };
 
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
+
 export default function ReportsScreen() {
   const { t } = useTranslation();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const insets = useSafeAreaInsets();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const [activeFilter, setActiveFilter] = useState<'this_month' | 'last_month' | 'today'>('this_month');
   const [ordersList, setOrdersList] = useState<any[]>([]);
@@ -412,6 +417,15 @@ export default function ReportsScreen() {
   const fillPath = points.length > 0
     ? `${curvePath} L ${points[points.length - 1].x} ${svgHeight} L ${points[0].x} ${svgHeight} Z`
     : '';
+
+  if (!loadingPermissions && !hasPermission('reports:view')) {
+    return (
+      <NoPermissionGuard
+        title="Báo cáo & Phân tích"
+        message="Tài khoản của bạn không được cấp quyền xem dữ liệu báo cáo phân tích."
+      />
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: '#F8FAFC', paddingBottom: insets.bottom }]}>

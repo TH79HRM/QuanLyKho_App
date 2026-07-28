@@ -62,12 +62,17 @@ interface Warehouse {
   maxCapacity?: number;
 }
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function BarcodeScanScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const [permission, requestPermission] = useCameraPermissions();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const userBranchId = (user?.branchId as any)?._id || user?.branchId;
   const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
@@ -514,6 +519,15 @@ export default function BarcodeScanScreen() {
     setScannedProduct(null);
     setScanningActive(true);
   };
+
+  if (!loadingPermissions && !hasPermission('barcode:scan')) {
+    return (
+      <NoPermissionGuard
+        title="Quét Barcode Kho"
+        message="Tài khoản của bạn không được cấp quyền sử dụng máy quét mã vạch / Barcode."
+      />
+    );
+  }
 
   // Render Choose Warehouse Screen
   if (!selectedWarehouse) {

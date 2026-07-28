@@ -18,9 +18,11 @@ import { CameraView, useCameraPermissions } from 'expo-camera';
 
 import { useTheme } from '../../hooks/useTheme';
 import BaseText from '../../components/ui/BaseText';
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
 import ImageZoomModal from '../../components/ui/ImageZoomModal';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 
 const getProductImage = (imagePath?: string | string[] | null) => {
   if (!imagePath) return 'https://via.placeholder.com/150?text=No+Image';

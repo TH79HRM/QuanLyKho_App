@@ -94,11 +94,16 @@ const CircularProgress = ({ percentage, size = 76, strokeWidth = 7, color = '#1B
   );
 };
 
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../hooks/useAppPermissions';
+
 export default function KPISalesScreen() {
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const router = useRouter();
   const insets = useSafeAreaInsets();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   // State Management
   const [period, setPeriod] = useState('2026-07'); 
@@ -257,6 +262,15 @@ export default function KPISalesScreen() {
     : isGrowthFromZero
       ? 'Tăng trưởng vượt bậc'
       : `${progressPercent}% so với tháng trước`;
+
+  if (!loadingPermissions && !hasPermission('kpi:view') && !hasPermission('customer:view_list')) {
+    return (
+      <NoPermissionGuard
+        title="KPI & Hoa hồng"
+        message="Tài khoản của bạn không được cấp quyền xem dữ liệu KPI & hoa hồng."
+      />
+    );
+  }
 
   return (
     <View style={[styles.container, { backgroundColor: '#F4F6F8', paddingBottom: insets.bottom }]}>

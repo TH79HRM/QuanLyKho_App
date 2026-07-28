@@ -9,6 +9,7 @@ import {
   ActivityIndicator,
   TextInput,
   Dimensions,
+  Alert,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -18,7 +19,9 @@ import dayjs from 'dayjs';
 import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import BaseText from '../components/ui/BaseText';
+import NoPermissionGuard from '../components/ui/NoPermissionGuard';
 import api from '../services/api';
+import { useAppPermissions } from '../hooks/useAppPermissions';
 
 const { width: SCREEN_WIDTH } = Dimensions.get('window');
 
@@ -27,6 +30,8 @@ export default function StocktakeListScreen() {
   const insets = useSafeAreaInsets();
   const { colors } = useTheme();
   const { user } = useAuth();
+  const { hasPermission, loadingPermissions } = useAppPermissions();
+
 
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
@@ -324,6 +329,23 @@ export default function StocktakeListScreen() {
   const completedCount = stockCounts.filter(s => s.status === 'COMPLETED').length;
   const cancelledCount = stockCounts.filter(s => s.status === 'CANCELLED').length;
 
+  const handleCreateStocktake = () => {
+    if (!hasPermission('stocktake:create')) {
+      Alert.alert('Không có quyền', 'Tài khoản của bạn không được cấp quyền tạo phiếu kiểm kê mới!');
+      return;
+    }
+    router.push('/stocktake' as any);
+  };
+
+  if (!loadingPermissions && !hasPermission('stocktake:view_list')) {
+    return (
+      <NoPermissionGuard
+        title="Danh sách kiểm kê kho"
+        message="Tài khoản của bạn không có quyền xem danh sách phiếu kiểm kê kho."
+      />
+    );
+  }
+
   return (
     <View style={[styles.container, { backgroundColor: '#F8FAFC' }]}>
       {/* Dome Header */}
@@ -334,7 +356,7 @@ export default function StocktakeListScreen() {
         <BaseText variant="h2" style={styles.headerTitle}>
           Phiếu kiểm kê
         </BaseText>
-        <TouchableOpacity activeOpacity={0.8} onPress={() => router.push('/stocktake' as any)} style={styles.addBtn}>
+        <TouchableOpacity activeOpacity={0.8} onPress={handleCreateStocktake} style={styles.addBtn}>
           <Ionicons name="add" size={24} color="#FFFFFF" />
         </TouchableOpacity>
       </View>
