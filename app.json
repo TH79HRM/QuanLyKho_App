@@ -5,11 +5,11 @@
     "scheme": "appcuatoi",
     "version": "1.0.0",
     "orientation": "portrait",
-    "icon": "./assets/icons/logoapp.png",
+    "icon": "./assets/icons/logoapp_02.png",
     "userInterfaceStyle": "light",
     "newArchEnabled": true,
     "splash": {
-      "image": "./assets/icons/logoapp.png",
+      "image": "./assets/icons/logoapp_02.png",
       "resizeMode": "contain",
       "backgroundColor": "#ffffff"
     },
@@ -24,7 +24,7 @@
         }
       },
       "adaptiveIcon": {
-        "foregroundImage": "./assets/icons/logoapp.png",
+        "foregroundImage": "./assets/icons/logoapp_02.png",
         "backgroundColor": "#ffffff"
       },
       "edgeToEdgeEnabled": true
