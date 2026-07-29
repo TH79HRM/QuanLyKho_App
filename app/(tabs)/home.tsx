@@ -27,6 +27,7 @@ import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
 import { useAppPermissions } from '../../hooks/useAppPermissions';
+import { getRoleLabel } from '../../utils/roleHelper';
 import api from '../../services/api';
 
 export default function HomeScreen() {
@@ -365,7 +366,7 @@ export default function HomeScreen() {
                 Hệ thống T&H 79
               </BaseText>
               <BaseText variant="caption" style={styles.welcomeText}>
-                {user?.name || 'Nguyễn Văn Admin'} • {user?.role || 'CEO'}
+                {user?.name || 'Tài khoản'} • {getRoleLabel(user?.role)}
               </BaseText>
             </View>
           </View>

@@ -6,6 +6,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BaseText from './BaseText';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { getRoleLabel } from '../../utils/roleHelper';
 
 interface Props {
   title?: string;
@@ -52,7 +53,7 @@ export default function NoPermissionGuard({
           <View style={styles.roleTag}>
             <Ionicons name="person-circle-outline" size={14} color="#64748B" style={{ marginRight: 4 }} />
             <BaseText variant="caption" style={styles.roleTagText}>
-              Vai trò: <BaseText variant="caption" style={{ fontWeight: '700', color: '#0F172A' }}>{user?.role || 'Nhân viên'}</BaseText>
+              Vai trò: <BaseText variant="caption" style={{ fontWeight: '700', color: '#0F172A' }}>{getRoleLabel(user?.role)}</BaseText>
             </BaseText>
           </View>
 

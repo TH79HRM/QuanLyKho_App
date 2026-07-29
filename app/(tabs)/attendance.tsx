@@ -22,6 +22,7 @@ import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BaseText from '../../components/ui/BaseText';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
+import { getRoleLabel } from '../../utils/roleHelper';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
 
@@ -395,8 +396,8 @@ export default function AttendanceScreen() {
             )}
           </View>
           <View style={S.profileInfo}>
-            <BaseText style={S.userName}>{user?.name || 'Nguyễn Văn A'}</BaseText>
-            <BaseText style={S.userRole}>{user?.role || 'Sales Representative'}</BaseText>
+            <BaseText style={S.userName}>{user?.name || 'Tài khoản'}</BaseText>
+            <BaseText style={S.userRole}>{getRoleLabel(user?.role)}</BaseText>
           </View>
         </View>
 

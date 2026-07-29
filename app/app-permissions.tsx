@@ -34,29 +34,21 @@ interface RolePerm {
   permissions: string[];
 }
 
-const ROLE_GROUPS = [
-  { key: 'ALL', label: 'Tất cả (12)' },
-  { key: 'MANAGEMENT', label: 'Ban Giám Đốc (3)' },
-  { key: 'SALES', label: 'Kinh Doanh (6)' },
-  { key: 'WAREHOUSE', label: 'Kho Hàng (2)' },
-  { key: 'ACCOUNTING', label: 'Kế Toán (1)' },
-];
-
 const ROLES_LIST = [
   { key: 'SUPER_ADMIN', label: 'Super Admin', desc: 'Quản trị viên hệ thống', group: 'MANAGEMENT', icon: 'shield-checkmark', fullAccess: true },
   { key: 'DIRECTOR', label: 'Director', desc: 'Giám đốc công ty', group: 'MANAGEMENT', icon: 'ribbon', fullAccess: true },
   { key: 'CEO', label: 'CEO', desc: 'Giám đốc điều hành', group: 'MANAGEMENT', icon: 'briefcase', fullAccess: false },
-  
+
   { key: 'ASM', label: 'ASM', desc: 'Quản lý khu vực (ASM)', group: 'SALES', icon: 'map', fullAccess: false },
   { key: 'RSM', label: 'RSM', desc: 'Giám đốc vùng (RSM)', group: 'SALES', icon: 'navigate', fullAccess: false },
   { key: 'SS', label: 'SS', desc: 'Giám sát bán hàng (SS)', group: 'SALES', icon: 'people', fullAccess: false },
   { key: 'SALES', label: 'Sales', desc: 'Nhân viên kinh doanh', group: 'SALES', icon: 'trending-up', fullAccess: false },
   { key: 'SR', label: 'SR', desc: 'Đại diện bán hàng', group: 'SALES', icon: 'walk', fullAccess: false },
   { key: 'PG', label: 'PG', desc: 'Nhân viên tiếp thị', group: 'SALES', icon: 'megaphone', fullAccess: false },
-  
+
   { key: 'WAREHOUSE_MANAGER', label: 'Quản lý kho', desc: 'Trưởng kho / Quản lý kho', group: 'WAREHOUSE', icon: 'cube', fullAccess: false },
   { key: 'WAREHOUSE_STAFF', label: 'Nhân viên kho', desc: 'Thủ kho / Nhân viên kho', group: 'WAREHOUSE', icon: 'archive', fullAccess: false },
-  
+
   { key: 'ACCOUNTANT', label: 'Kế toán', desc: 'Nhân viên kế toán', group: 'ACCOUNTING', icon: 'calculator', fullAccess: false },
 ];
 
@@ -69,7 +61,7 @@ export default function AppPermissionsScreen() {
   const [loading, setLoading] = useState(true);
   const [saving, setSaving] = useState(false);
   const [selectedRole, setSelectedRole] = useState<string>('WAREHOUSE_MANAGER');
-  
+
   // Role Picker Modal state
   const [roleModalVisible, setRoleModalVisible] = useState(false);
   const [roleSearch, setRoleSearch] = useState('');
@@ -404,8 +396,8 @@ export default function AppPermissionsScreen() {
                         <Ionicons
                           name={
                             groupName.includes('Tổng quan') ? 'pie-chart-outline' :
-                            groupName.includes('Kho') ? 'archive-outline' :
-                            groupName.includes('Kinh doanh') ? 'briefcase-outline' : 'settings-outline'
+                              groupName.includes('Kho') ? 'archive-outline' :
+                                groupName.includes('Kinh doanh') ? 'briefcase-outline' : 'settings-outline'
                           }
                           size={16}
                           color={colors.primary}

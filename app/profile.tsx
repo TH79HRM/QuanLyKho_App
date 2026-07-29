@@ -36,20 +36,7 @@ const getFullAvatarUrl = (path: string | null | undefined) => {
   return `${cleanBase}${cleanPath}`;
 };
 
-const getRoleLabel = (role: string | undefined) => {
-  switch (role?.toUpperCase()) {
-    case 'ADMIN':
-      return 'Quản trị viên (Admin)';
-    case 'SALES':
-      return 'Nhân viên kinh doanh (Sales)';
-    case 'DELIVERY':
-      return 'Nhân viên giao nhận';
-    case 'WAREHOUSE':
-      return 'Thủ kho (Warehouse)';
-    default:
-      return role || 'Nhân viên hệ thống';
-  }
-};
+import { getRoleLabel } from '../utils/roleHelper';
 
 export default function ProfileScreen() {
   const { t, i18n } = useTranslation();
@@ -381,8 +368,8 @@ export default function ProfileScreen() {
               <Ionicons name="chevron-forward" size={16} color="#94A3B8" />
             </TouchableOpacity>
 
-            {/* Option: Phân quyền ứng dụng (Mobile App Permissions - Chỉ SUPER_ADMIN & DIRECTOR) */}
-            {(user?.role === 'SUPER_ADMIN' || user?.role === 'DIRECTOR') && (
+            {/* Option: Phân quyền ứng dụng (Mobile App Permissions - SUPER_ADMIN, CEO & DIRECTOR) */}
+            {(user?.role === 'SUPER_ADMIN' || user?.role === 'CEO' || user?.role === 'DIRECTOR') && (
               <TouchableOpacity
                 style={styles.settingsItemRow}
                 activeOpacity={0.7}

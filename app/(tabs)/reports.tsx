@@ -52,20 +52,7 @@ const getFullAvatarUrl = (path: string | null | undefined) => {
   return `${cleanBase}${cleanPath}`;
 };
 
-const getRoleLabel = (role: string | undefined) => {
-  switch (role?.toUpperCase()) {
-    case 'ADMIN':
-      return 'Quản trị viên (Admin)';
-    case 'SALES':
-      return 'Nhân viên sales';
-    case 'DELIVERY':
-      return 'Nhân viên giao nhận';
-    case 'WAREHOUSE':
-      return 'Thủ kho';
-    default:
-      return role || 'Nhân viên hệ thống';
-  }
-};
+import { getRoleLabel } from '../../utils/roleHelper';
 
 // Smooth Bezier Curve Path Generator
 const getCurvePath = (points: { x: number; y: number }[]) => {

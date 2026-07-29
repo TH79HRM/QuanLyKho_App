@@ -15,8 +15,8 @@ export function useAppPermissions() {
       return;
     }
 
-    // SUPER_ADMIN và DIRECTOR có toàn quyền mặc định
-    if (user.role === 'SUPER_ADMIN' || user.role === 'DIRECTOR') {
+    // SUPER_ADMIN, CEO và DIRECTOR có toàn quyền mặc định
+    if (user.role === 'SUPER_ADMIN' || user.role === 'CEO' || user.role === 'DIRECTOR') {
       setIsFullAccess(true);
       setPermissions(['*']);
       return;
@@ -44,7 +44,7 @@ export function useAppPermissions() {
   const hasPermission = useCallback(
     (code: string) => {
       if (!user) return false;
-      if (user.role === 'SUPER_ADMIN' || user.role === 'DIRECTOR' || isFullAccess) {
+      if (user.role === 'SUPER_ADMIN' || user.role === 'CEO' || user.role === 'DIRECTOR' || isFullAccess) {
         return true;
       }
       return permissions.includes(code) || permissions.includes('*');
