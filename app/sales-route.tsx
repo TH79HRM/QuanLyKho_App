@@ -236,7 +236,7 @@ export default function SalesRouteScreen() {
       setSubmitting(false);
       const cameraResult = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: true,
+        allowsEditing: false,
         quality: 0.5,
         base64: true,
       });
