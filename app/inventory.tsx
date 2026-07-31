@@ -23,6 +23,7 @@ import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
+import { getUserBranchIds } from '../utils/roleHelper';
 import { useAuth } from '../hooks/useAuth';
 
 interface WarehouseItem {
@@ -779,16 +780,10 @@ export default function InventoryScreen() {
   const { hasPermission, loadingPermissions } = useAppPermissions();
 
 
-  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
-  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
+  const userBranchIds = getUserBranchIds(user);
+  const isGlobalUser = userBranchIds.length === 0 || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
 
-  const filterByBranch = (list: WarehouseItem[]) => {
-    if (isGlobalUser || !userBranchId) return list;
-    return list.filter((wh: any) => {
-      const whBranchId = (wh.branchId as any)?._id || wh.branchId;
-      return !whBranchId || whBranchId === userBranchId;
-    });
-  };
+  const filterByBranch = (list: WarehouseItem[]) => list;
 
   // Warehouse List States
   const [searchQuery, setSearchQuery] = useState('');

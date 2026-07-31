@@ -25,6 +25,7 @@ import { useAuth } from '../hooks/useAuth';
 import api from '../services/api';
 import { API_URL } from '../src/config/env';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { getUserBranchIds } from '../utils/roleHelper';
 
 const getProductImageUrl = (imagePath: string) => {
   if (!imagePath) return '';
@@ -51,30 +52,32 @@ interface Warehouse {
   name: string;
   code?: string;
   address?: string;
+  branchId?: { _id?: string; name?: string; code?: string } | string;
 }
 
 interface Customer {
   _id: string;
   name: string;
-  code: string;
-  type: 'DISTRIBUTOR' | 'AGENT' | 'RETAIL_CHAIN' | 'RETAILER';
-  creditLimit: number;
-  currentDebt: number;
   phone: string;
   address: string;
+  code: string;
+  type: string;
+  creditLimit: number;
+  currentDebt: number;
 }
 
 interface Product {
   _id: string;
   name: string;
   sku: string;
-  unit?: string;
   priceRetail: number;
   priceDistributor: number;
   priceBase?: number;
-  commissionRate?: number;
+  unit: string;
+  categoryId?: any;
   images?: string[];
-  categoryId: string;
+  stockQuantity?: number;
+  commissionRate?: number;
 }
 
 interface Category {
@@ -102,45 +105,47 @@ import { useAppPermissions } from '../hooks/useAppPermissions';
 
 export default function CreateOrderScreen() {
   const router = useRouter();
-  const { colors, spacing, borderRadius } = useTheme();
   const insets = useSafeAreaInsets();
+  const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
   const { hasPermission, loadingPermissions } = useAppPermissions();
 
-
-  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
-  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
+  const userBranchIds = getUserBranchIds(user);
+  const isGlobalUser = userBranchIds.length === 0 || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
 
   // Data states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
   const [customers, setCustomers] = useState<Customer[]>([]);
   const [warehouseProducts, setWarehouseProducts] = useState<Product[]>([]);
   const [categories, setCategories] = useState<Category[]>([]);
-  const [inventoryMap, setInventoryMap] = useState<Record<string, number>>({});
+  const [selectedWarehouseId, setSelectedWarehouseId] = useState<string>('');
+  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
+
+  // New Customer Inline Form states
+  const [showCreateCust, setShowCreateCust] = useState(false);
+  const [newCustName, setNewCustName] = useState('');
+  const [newCustPhone, setNewCustPhone] = useState('');
+  const [newCustAddress, setNewCustAddress] = useState('');
+  const [newCustType, setNewCustType] = useState('RETAILER');
+  const [newCustRegion, setNewCustRegion] = useState('Miền Nam');
+  const [newCustCreditLimit, setNewCustCreditLimit] = useState('0');
+  const [custSubmitLoading, setCustSubmitLoading] = useState(false);
 
   // Loading states
-  const [loading, setLoading] = useState(false);
+  const [loading, setLoading] = useState(true);
   const [submitLoading, setSubmitLoading] = useState(false);
 
   // Selection states
   const [selectedWarehouse, setSelectedWarehouse] = useState<Warehouse | null>(null);
-  const [selectedCustomer, setSelectedCustomer] = useState<Customer | null>(null);
   const [selectedCategoryId, setSelectedCategoryId] = useState<string>('ALL');
   const [searchQuery, setSearchQuery] = useState('');
 
   // Cart state
   const [cart, setCart] = useState<CartItem[]>([]);
+  const [inventoryMap, setInventoryMap] = useState<{ [productId: string]: number }>({});
 
   // Checkout Form states
   const [checkoutModalVisible, setCheckoutModalVisible] = useState(false);
-  const [showCreateCust, setShowCreateCust] = useState(false);
-  const [newCustName, setNewCustName] = useState('');
-  const [newCustPhone, setNewCustPhone] = useState('');
-  const [newCustAddress, setNewCustAddress] = useState('');
-  const [newCustType, setNewCustType] = useState<'DISTRIBUTOR' | 'AGENT' | 'RETAIL_CHAIN' | 'RETAILER'>('RETAILER');
-  const [newCustRegion, setNewCustRegion] = useState('Miền Nam');
-  const [newCustCreditLimit, setNewCustCreditLimit] = useState('0');
-  const [custSubmitLoading, setCustSubmitLoading] = useState(false);
 
   const [orderNumber, setOrderNumber] = useState('');
   const [discountPercentStr, setDiscountPercentStr] = useState('0');
@@ -259,16 +264,13 @@ export default function CreateOrderScreen() {
         api.get('/categories').catch(() => null),
       ]);
 
-      const rawWhs = whRes.data?.data?.warehouses || [];
-      const whs = (isGlobalUser || !userBranchId)
-        ? rawWhs
-        : rawWhs.filter((w: any) => {
-            const bId = (w.branchId as any)?._id || w.branchId;
-            return !bId || bId === userBranchId;
-          });
-
+      const whs = whRes.data?.data?.warehouses || [];
       setWarehouses(whs);
-      setCustomers(custRes.data?.data?.customers || []);
+      setCustomers((custRes.data?.data?.customers || []).map((c: any) => ({
+        ...c,
+        creditLimit: c.creditLimit || 0,
+        currentDebt: c.currentDebt || 0,
+      })));
       setCategories(catRes?.data?.data?.categories || []);
 
       // Automatically load inventory for selected warehouse or first warehouse
@@ -338,7 +340,11 @@ export default function CreateOrderScreen() {
       });
 
       if (res.data?.status === 'success') {
-        const newCust = res.data.data;
+        const newCust: Customer = {
+          ...res.data.data,
+          creditLimit: res.data.data.creditLimit || 0,
+          currentDebt: res.data.data.currentDebt || 0,
+        };
         setCustomers(prev => [newCust, ...prev]);
         handleSelectCustomer(newCust);
         
@@ -628,10 +634,14 @@ export default function CreateOrderScreen() {
     c.phone.includes(custSearchQuery)
   );
 
-  const filteredWarehouses = warehouses.filter(w =>
-    w.name.toLowerCase().includes(whSearchQuery.toLowerCase()) ||
-    (w.code && w.code.toLowerCase().includes(whSearchQuery.toLowerCase()))
-  );
+  const filteredWarehouses = warehouses.filter(w => {
+    const query = whSearchQuery.toLowerCase().trim();
+    const matchName = w.name.toLowerCase().includes(query);
+    const matchCode = w.code ? w.code.toLowerCase().includes(query) : false;
+    const branchName = typeof w.branchId === 'object' && w.branchId?.name ? w.branchId.name.toLowerCase() : '';
+    const matchBranch = branchName ? branchName.includes(query) : false;
+    return matchName || matchCode || matchBranch;
+  });
 
   const activePriceTier = (prod: Product) => {
     if (!selectedCustomer) return null;
@@ -811,7 +821,7 @@ export default function CreateOrderScreen() {
       </View>
 
       {/* Credit Limit Alert Banner (Exceeded Limit Warning) */}
-      {selectedCustomer && selectedCustomer.creditLimit > 0 && selectedCustomer.currentDebt > selectedCustomer.creditLimit && (
+      {selectedCustomer && (selectedCustomer.creditLimit || 0) > 0 && (selectedCustomer.currentDebt || 0) > (selectedCustomer.creditLimit || 0) && (
         <View style={styles.creditWarnCard}>
           <View style={styles.creditWarnRow}>
             <Ionicons name="alert-circle" size={24} color="#dc2626" style={{ marginRight: 10 }} />
@@ -825,10 +835,10 @@ export default function CreateOrderScreen() {
 
               <View style={{ marginTop: 6 }}>
                 <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>
-                  Hạn mức: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#1e293b', fontSize: 11 }}>{selectedCustomer.creditLimit.toLocaleString()} đ</BaseText>
+                  Hạn mức: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#1e293b', fontSize: 11 }}>{(selectedCustomer.creditLimit || 0).toLocaleString()} đ</BaseText>
                 </BaseText>
                 <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2, fontSize: 11 }}>
-                  Công nợ hiện tại: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#dc2626', fontSize: 11 }}>{selectedCustomer.currentDebt.toLocaleString()} đ</BaseText>
+                  Công nợ hiện tại: <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#dc2626', fontSize: 11 }}>{(selectedCustomer.currentDebt || 0).toLocaleString()} đ</BaseText>
                 </BaseText>
               </View>
             </View>
@@ -1033,19 +1043,31 @@ export default function CreateOrderScreen() {
             <FlatList
               data={filteredWarehouses}
               keyExtractor={(item) => item._id}
-              renderItem={({ item }) => (
-                <TouchableOpacity
-                  onPress={() => handleSelectWarehouse(item)}
-                  style={[styles.modalItem, { borderBottomColor: colors.border }]}
-                >
-                  <View style={{ flex: 1 }}>
-                    <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 13 }}>{item.name}</BaseText>
-                    {item.address && <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5 }}>{item.address}</BaseText>}
-                  </View>
-                  {selectedWarehouse?._id === item._id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
-                </TouchableOpacity>
-              )}
-              contentContainerStyle={{ padding: spacing.md }}
+              renderItem={({ item }) => {
+                const branchName = typeof item.branchId === 'object' && item.branchId?.name ? item.branchId.name : '';
+                return (
+                  <TouchableOpacity
+                    onPress={() => handleSelectWarehouse(item)}
+                    style={[styles.modalItem, { borderBottomColor: colors.border }]}
+                  >
+                    <View style={{ flex: 1 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'center', flexWrap: 'wrap' }}>
+                        <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 13 }}>{item.name}</BaseText>
+                        {branchName ? (
+                          <View style={{ backgroundColor: '#e0f2fe', paddingHorizontal: 6, paddingVertical: 2, borderRadius: 4, marginLeft: 6 }}>
+                            <BaseText variant="caption" style={{ color: '#0284c7', fontSize: 10, fontWeight: '700' }}>
+                              CN: {branchName}
+                            </BaseText>
+                          </View>
+                        ) : null}
+                      </View>
+                      {item.address && <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5, marginTop: 2 }}>{item.address}</BaseText>}
+                    </View>
+                    {selectedWarehouse?._id === item._id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
+                  </TouchableOpacity>
+                );
+              }}
+              contentContainerStyle={{ padding: spacing.md, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 16) + 24 }}
             />
           </View>
         </View>
@@ -1230,7 +1252,7 @@ export default function CreateOrderScreen() {
                       {selectedCustomer?._id === item._id && <Ionicons name="checkmark" size={18} color={colors.primary} />}
                     </TouchableOpacity>
                   )}
-                  contentContainerStyle={{ padding: spacing.md }}
+                  contentContainerStyle={{ padding: spacing.md, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 16) + 24 }}
                 />
               </View>
             )}
@@ -1277,7 +1299,7 @@ export default function CreateOrderScreen() {
                       SĐT: {selectedCustomer.phone}{selectedCustomer.address ? ` • Địa chỉ: ${selectedCustomer.address}` : ''}
                     </BaseText>
                     <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2 }}>
-                      Hạn mức: {selectedCustomer.creditLimit.toLocaleString()} đ • Công nợ: {selectedCustomer.currentDebt.toLocaleString()} đ
+                      Hạn mức: {(selectedCustomer.creditLimit || 0).toLocaleString()} đ • Công nợ: {(selectedCustomer.currentDebt || 0).toLocaleString()} đ
                     </BaseText>
                   </>
                 )}
@@ -1520,7 +1542,7 @@ export default function CreateOrderScreen() {
                   <View style={{ backgroundColor: '#fff', borderRadius: 6, padding: 10, borderWidth: 1, borderColor: '#fca5a5' }}>
                     <View style={styles.warnGridRow}>
                       <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Nợ hiện tại:</BaseText>
-                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{selectedCustomer?.currentDebt.toLocaleString()} đ</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{(selectedCustomer?.currentDebt || 0).toLocaleString()} đ</BaseText>
                     </View>
                     <View style={[styles.warnGridRow, { marginTop: 4 }]}>
                       <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Nợ phát sinh thêm:</BaseText>
@@ -1531,13 +1553,13 @@ export default function CreateOrderScreen() {
                     
                     <View style={styles.warnGridRow}>
                       <BaseText variant="caption" color="textSecondary" style={{ fontSize: 11 }}>Hạn mức cho phép:</BaseText>
-                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{selectedCustomer?.creditLimit.toLocaleString()} đ</BaseText>
+                      <BaseText variant="caption" style={{ fontWeight: '600', fontSize: 11 }}>{(selectedCustomer?.creditLimit || 0).toLocaleString()} đ</BaseText>
                     </View>
 
                     <View style={[styles.warnGridRow, { marginTop: 6, backgroundColor: '#fef2f2', padding: 6, borderRadius: 4 }]}>
                       <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#991b1b', fontSize: 11 }}>VƯỢT HẠN MỨC:</BaseText>
                       <BaseText variant="caption" style={{ fontWeight: 'bold', color: '#dc2626', fontSize: 11 }}>
-                        {(selectedCustomer!.currentDebt + remainingDebt - selectedCustomer!.creditLimit).toLocaleString()} đ
+                        {(((selectedCustomer?.currentDebt || 0) + remainingDebt) - (selectedCustomer?.creditLimit || 0)).toLocaleString()} đ
                       </BaseText>
                     </View>
                   </View>

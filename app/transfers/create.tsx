@@ -800,7 +800,7 @@ export default function CreateTransferScreen() {
       <Modal visible={!!whPickerMode} animationType="slide" transparent onRequestClose={() => setWhPickerMode(null)}>
         <View style={styles.sheetBackdrop}>
           <TouchableOpacity style={StyleSheet.absoluteFillObject} activeOpacity={1} onPress={() => setWhPickerMode(null)} />
-          <View style={[styles.sheetContainer, { maxHeight: '80%' }]}>
+          <View style={[styles.sheetContainer, { maxHeight: '85%', paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) + 16 }]}>
             <View style={styles.dragPill} />
 
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center', marginBottom: 12 }}>
@@ -830,7 +830,7 @@ export default function CreateTransferScreen() {
             </View>
 
             {/* Warehouse List */}
-            <ScrollView contentContainerStyle={{ paddingVertical: 6, gap: 8 }} showsVerticalScrollIndicator={false}>
+            <ScrollView contentContainerStyle={{ paddingVertical: 6, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 36 : 20) + 48, gap: 8 }} showsVerticalScrollIndicator={false}>
               {filteredWarehouses.length === 0 ? (
                 <View style={{ paddingVertical: 30, alignItems: 'center' }}>
                   <Ionicons name="business-outline" size={36} color="#CBD5E1" />

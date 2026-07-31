@@ -23,6 +23,7 @@ import { useTheme } from '../hooks/useTheme';
 import { useAuth } from '../hooks/useAuth';
 import { useAppPermissions } from '../hooks/useAppPermissions';
 import api from '../services/api';
+import { getUserBranchIds } from '../utils/roleHelper';
 import { API_URL } from '../src/config/env';
 
 export default function StocktakeScreen() {
@@ -95,22 +96,10 @@ export default function StocktakeScreen() {
 
       setBranches(bList);
 
-      // Filter warehouses by user's branch if not SuperAdmin
-      const userBranchId = user?.branchId?._id || user?.branchId || bList[0]?._id;
-      const isSuper = user?.role === 'SUPER_ADMIN' || user?.role === 'CEO';
+      setWarehouses(whList);
 
-      const filteredWh = isSuper
-        ? whList
-        : whList.filter((w: any) => {
-            const bId = w.branchId?._id || w.branchId;
-            return !userBranchId || bId?.toString() === userBranchId?.toString();
-          });
-
-      const listToUse = filteredWh.length > 0 ? filteredWh : whList;
-      setWarehouses(listToUse);
-
-      if (listToUse.length > 0) {
-        setSelectedWhId(listToUse[0]._id);
+      if (whList.length > 0) {
+        setSelectedWhId(whList[0]._id);
       }
     } catch (err) {
       console.error('Lỗi tải danh sách kho kiểm kê:', err);

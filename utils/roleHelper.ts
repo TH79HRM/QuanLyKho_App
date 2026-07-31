@@ -35,3 +35,15 @@ export const getRoleLabel = (role: string | undefined): string => {
       return role;
   }
 };
+
+export const getUserBranchIds = (user: any): string[] => {
+  if (!user) return [];
+  if (Array.isArray(user.managedBranchIds) && user.managedBranchIds.length > 0) {
+    return user.managedBranchIds.map((b: any) => (typeof b === 'object' && b !== null ? b._id : b)).filter(Boolean);
+  }
+  if (user.branchId) {
+    const id = typeof user.branchId === 'object' && user.branchId !== null ? user.branchId._id : user.branchId;
+    return id ? [id] : [];
+  }
+  return [];
+};

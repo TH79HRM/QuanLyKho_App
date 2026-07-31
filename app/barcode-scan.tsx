@@ -9,7 +9,8 @@ import {
   TextInput,
   Modal,
   Dimensions,
-  Image
+  Image,
+  Platform
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -21,6 +22,7 @@ import ImageZoomModal from '../components/ui/ImageZoomModal';
 import { useTheme } from '../hooks/useTheme';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import api from '../services/api';
+import { getUserBranchIds } from '../utils/roleHelper';
 import Toast from 'react-native-toast-message';
 import { Calendar } from 'react-native-calendars';
 import { useAuth } from '../hooks/useAuth';
@@ -74,8 +76,8 @@ export default function BarcodeScanScreen() {
   const { hasPermission, loadingPermissions } = useAppPermissions();
 
 
-  const userBranchId = (user?.branchId as any)?._id || user?.branchId;
-  const isGlobalUser = !userBranchId || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
+  const userBranchIds = getUserBranchIds(user);
+  const isGlobalUser = userBranchIds.length === 0 || ['SUPER_ADMIN', 'CEO', 'DIRECTOR'].includes(user?.role || '') || user?.permissions?.includes('view_all_branches') || user?.permissions?.includes('full_control');
 
   // Warehouse selection states
   const [warehouses, setWarehouses] = useState<Warehouse[]>([]);
@@ -160,14 +162,7 @@ export default function BarcodeScanScreen() {
         }
       }
 
-      const filtered = (isGlobalUser || !userBranchId)
-        ? list
-        : list.filter((w: any) => {
-            const bId = (w.branchId as any)?._id || w.branchId;
-            return !bId || bId === userBranchId;
-          });
-
-      setWarehouses(filtered);
+      setWarehouses(list);
     } catch (error) {
       console.warn('Failed to load warehouses:', error);
       Alert.alert('Lỗi', 'Không thể tải danh sách kho hàng thực tế.');
@@ -1174,7 +1169,7 @@ export default function BarcodeScanScreen() {
             )}
 
             {/* Sticky Footer */}
-            <View style={{ padding: 16, borderTopWidth: 1, borderTopColor: '#E2E8F0', backgroundColor: '#F8FAFC' }}>
+            <View style={{ padding: 16, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 28 : 16) + 24, borderTopWidth: 1, borderTopColor: '#E2E8F0', backgroundColor: '#F8FAFC' }}>
               {draftItems.length > 0 && (
                 <View style={{ flexDirection: 'row', justifyContent: 'space-between', marginBottom: 12 }}>
                   <TouchableOpacity
