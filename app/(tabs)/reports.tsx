@@ -101,40 +101,13 @@ export default function ReportsScreen() {
   const bar3 = useRef(new Animated.Value(0)).current;
   const bar4 = useRef(new Animated.Value(0)).current;
 
-  // Fallback demo records if the database is currently empty
+  // Clean real-time data sources
   const getOrdersSource = () => {
-    if (ordersList.length > 0) return ordersList;
-
-    const currentYear = new Date().getFullYear();
-    const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
-    const todayDay = String(new Date().getDate()).padStart(2, '0');
-
-    const formattedToday = `${currentYear}-${currentMonth}-${todayDay}`;
-
-    return [
-      { createdAt: `${formattedToday}T08:00:00.000Z`, finalAmount: 45000000, paidAmount: 30000000, status: 'COMPLETED', customerId: '1' },
-      { createdAt: `${formattedToday}T10:30:00.000Z`, finalAmount: 38000000, paidAmount: 38000000, status: 'COMPLETED', customerId: '2' },
-      { createdAt: `${formattedToday}T14:15:00.000Z`, finalAmount: 31000000, paidAmount: 25000000, status: 'SHIPPING', customerId: '3' },
-      { createdAt: `${formattedToday}T16:00:00.000Z`, finalAmount: 10000000, paidAmount: 0, status: 'CANCELLED', customerId: '3' },
-    ];
+    return ordersList;
   };
 
-  // Fallback Mock logs for today if no DB logs exist
   const getCommissionLogsSource = () => {
-    if (ordersList.length > 0 && thisMonthCommLogs.length > 0) {
-      return thisMonthCommLogs;
-    }
-    const currentYear = new Date().getFullYear();
-    const currentMonth = String(new Date().getMonth() + 1).padStart(2, '0');
-    const todayDay = String(new Date().getDate()).padStart(2, '0');
-    const formattedToday = `${currentYear}-${currentMonth}-${todayDay}`;
-
-    return [
-      { createdAt: `${formattedToday}T08:00:00.000Z`, totalCommission: 1350000, type: 'EARNED' },
-      { createdAt: `${formattedToday}T10:30:00.000Z`, totalCommission: 1140000, type: 'EARNED' },
-      { createdAt: `${formattedToday}T14:15:00.000Z`, totalCommission: 930000, type: 'EARNED' },
-      { createdAt: `${formattedToday}T16:00:00.000Z`, totalCommission: -300000, type: 'CANCELLED' },
-    ];
+    return thisMonthCommLogs;
   };
 
   // Calculate stats based on orders list and selected filter
@@ -180,15 +153,15 @@ export default function ReportsScreen() {
     let achievedNum = revenueSum;
 
     if (filter === 'this_month') {
-      const statsObj = ordersList.length > 0 ? thisMonthCommStats : null;
+      const statsObj = thisMonthCommStats;
       targetNum = statsObj?.kpi?.revenueTarget || 150000000;
       achievedNum = statsObj?.kpi?.revenueAchieved !== undefined ? statsObj.kpi.revenueAchieved : revenueSum;
     } else if (filter === 'last_month') {
-      const statsObj = ordersList.length > 0 ? lastMonthCommStats : null;
+      const statsObj = lastMonthCommStats;
       targetNum = statsObj?.kpi?.revenueTarget || 130000000;
       achievedNum = statsObj?.kpi?.revenueAchieved !== undefined ? statsObj.kpi.revenueAchieved : revenueSum;
     } else if (filter === 'today') {
-      const statsObj = ordersList.length > 0 ? thisMonthCommStats : null;
+      const statsObj = thisMonthCommStats;
       targetNum = (statsObj?.kpi?.revenueTarget || 150000000) / 30;
       achievedNum = revenueSum;
     }
@@ -214,13 +187,13 @@ export default function ReportsScreen() {
     // 5. Extract Real Commission from server (No fake 3% calculation)
     let commissionVal = 0;
     if (filter === 'this_month') {
-      const statsObj = ordersList.length > 0 ? thisMonthCommStats : null;
+      const statsObj = thisMonthCommStats;
       commissionVal = statsObj?.stats?.netCommission !== undefined ? statsObj.stats.netCommission : Math.round(revenueSum * 0.03);
     } else if (filter === 'last_month') {
-      const statsObj = ordersList.length > 0 ? lastMonthCommStats : null;
+      const statsObj = lastMonthCommStats;
       commissionVal = statsObj?.stats?.netCommission !== undefined ? statsObj.stats.netCommission : Math.round(revenueSum * 0.03);
     } else if (filter === 'today') {
-      const logsSrc = ordersList.length > 0 ? thisMonthCommLogs : getCommissionLogsSource();
+      const logsSrc = thisMonthCommLogs;
       const todayDate = new Date();
       const todayLogs = logsSrc.filter(log => {
         const d = new Date(log.createdAt);
@@ -342,8 +315,7 @@ export default function ReportsScreen() {
       }
 
       // Calculate initial chart animations
-      const ordersSrc = fetchedOrders.length > 0 ? fetchedOrders : getOrdersSource();
-      const initialData = calculateMetrics(ordersSrc, activeFilter);
+      const initialData = calculateMetrics(fetchedOrders, activeFilter);
       animateChart(initialData);
 
     } catch (error) {
@@ -375,8 +347,7 @@ export default function ReportsScreen() {
 
   const handleFilterChange = (filter: 'this_month' | 'last_month' | 'today') => {
     setActiveFilter(filter);
-    const source = ordersList.length > 0 ? ordersList : getOrdersSource();
-    const data = calculateMetrics(source, filter);
+    const data = calculateMetrics(ordersList, filter);
     animateChart(data);
   };
 
