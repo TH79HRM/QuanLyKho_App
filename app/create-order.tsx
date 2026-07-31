@@ -12,6 +12,7 @@ import {
   Image,
   Alert,
   RefreshControl,
+  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -91,7 +92,8 @@ interface CartItem {
   priceDistributor: number;
   commissionRate: number;
   quantity: number;
-  discount: number; // line item discount
+  discountPercent: number; // line item discount %
+  discount: number; // calculated line item discount in VNĐ
   total: number;
 }
 
@@ -141,11 +143,11 @@ export default function CreateOrderScreen() {
   const [custSubmitLoading, setCustSubmitLoading] = useState(false);
 
   const [orderNumber, setOrderNumber] = useState('');
-  const [discountAmountStr, setDiscountAmountStr] = useState('0');
+  const [discountPercentStr, setDiscountPercentStr] = useState('0');
   const [paidAmountStr, setPaidAmountStr] = useState('0');
 
   // Parse string with thousand separators back to number
-  const parseVndStr = (str: string) => parseInt(str.replace(/\./g, ''), 10) || 0;
+  const parseVndStr = (str: string) => parseInt(str.replace(/[^0-9]/g, ''), 10) || 0;
   // Format number to VND display string with dots as thousand separators
   const formatVndInput = (str: string) => {
     const digits = str.replace(/[^0-9]/g, '');
@@ -153,7 +155,6 @@ export default function CreateOrderScreen() {
     return num === 0 ? '0' : num.toLocaleString('vi-VN');
   };
 
-  const discountAmount = parseVndStr(discountAmountStr);
   const paidAmount = parseVndStr(paidAmountStr);
   const [notes, setNotes] = useState('');
 
@@ -408,6 +409,7 @@ export default function CreateOrderScreen() {
           priceDistributor: product.priceDistributor || 0,
           commissionRate: product.commissionRate || 0,
           quantity: 1,
+          discountPercent: 0,
           discount: 0,
           total: price
         }
@@ -446,20 +448,33 @@ export default function CreateOrderScreen() {
       return;
     }
 
-    setCart(cart.map(i => i.productId === productId ? {
-      ...i,
-      quantity: qty,
-      total: (qty * i.price) - i.discount
-    } : i));
+    setCart(cart.map(i => {
+      if (i.productId !== productId) return i;
+      const subtotal = qty * i.price;
+      const pct = i.discountPercent || 0;
+      const discount = Math.round((subtotal * pct) / 100);
+      return {
+        ...i,
+        quantity: qty,
+        discount,
+        total: Math.max(0, subtotal - discount)
+      };
+    }));
   };
 
-  const updateCartItemDiscount = (productId: string, discStr: string) => {
-    const discount = Math.max(0, parseFloat(discStr) || 0);
-    setCart(cart.map(i => i.productId === productId ? {
-      ...i,
-      discount,
-      total: (i.quantity * i.price) - discount
-    } : i));
+  const updateCartItemDiscountPercent = (productId: string, pctStr: string) => {
+    const pct = Math.min(100, Math.max(0, parseFloat(pctStr) || 0));
+    setCart(cart.map(i => {
+      if (i.productId !== productId) return i;
+      const subtotal = i.quantity * i.price;
+      const discount = Math.round((subtotal * pct) / 100);
+      return {
+        ...i,
+        discountPercent: pct,
+        discount,
+        total: Math.max(0, subtotal - discount)
+      };
+    }));
   };
 
   const updateCartItemPriceType = (productId: string, type: 'retail' | 'distributor') => {
@@ -467,10 +482,14 @@ export default function CreateOrderScreen() {
       prevCart.map(item => {
         if (item.productId !== productId) return item;
         const newPrice = type === 'retail' ? item.priceRetail : item.priceDistributor;
+        const subtotal = item.quantity * newPrice;
+        const pct = item.discountPercent || 0;
+        const discount = Math.round((subtotal * pct) / 100);
         return {
           ...item,
           price: newPrice,
-          total: (item.quantity * newPrice) - item.discount
+          discount,
+          total: Math.max(0, subtotal - discount)
         };
       })
     );
@@ -478,6 +497,10 @@ export default function CreateOrderScreen() {
 
   // Totals calculations
   const totalItemsAmount = cart.reduce((sum, item) => sum + item.total, 0);
+
+  const discountPercent = Math.min(100, Math.max(0, parseFloat(discountPercentStr) || 0));
+  const discountAmount = Math.round((totalItemsAmount * discountPercent) / 100);
+
   const finalAmount = Math.max(0, totalItemsAmount - discountAmount);
   const remainingDebt = Math.max(0, finalAmount - paidAmount);
 
@@ -966,7 +989,7 @@ export default function CreateOrderScreen() {
 
       {/* Sticky Bottom Bar */}
       {cart.length > 0 && (
-        <View style={[styles.bottomBar, { borderTopColor: colors.border }]}>
+        <View style={[styles.bottomBar, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) + 8 }]}>
           <View style={styles.bottomBarLeft}>
             <BaseText variant="caption" color="textSecondary">TỔNG TẠM TÍNH</BaseText>
             <BaseText variant="body" style={[styles.totalText, { color: colors.error }]}>
@@ -1275,9 +1298,9 @@ export default function CreateOrderScreen() {
                   : require('../assets/icons/icon.png');
 
                 return (
-                  <View key={item.productId} style={[styles.reviewItemCard, { borderBottomColor: colors.border }]}>
-                    {/* Top row: Image, Name, Trash */}
-                    <View style={styles.reviewItemTopRow}>
+                  <View key={item.productId} style={styles.reviewItemCardContainer}>
+                    {/* Header: Img, Name, SKU/Unit, Delete button */}
+                    <View style={styles.reviewItemHeaderRow}>
                       <TouchableOpacity
                         activeOpacity={0.8}
                         onPress={() => {
@@ -1290,76 +1313,110 @@ export default function CreateOrderScreen() {
                       >
                         <Image
                           source={imageSource}
-                          style={[styles.reviewItemImg, { borderRadius: borderRadius.sm }]}
+                          style={styles.reviewItemImgSquare}
                           defaultSource={require('../assets/icons/icon.png')}
                         />
                       </TouchableOpacity>
-                      <View style={{ flex: 1, marginLeft: 8 }}>
-                        <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 12.5, lineHeight: 16 }} numberOfLines={2}>
+
+                      <View style={{ flex: 1, marginLeft: 10 }}>
+                        <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 13, color: '#0f172a', lineHeight: 17 }} numberOfLines={2}>
                           {item.name}
                         </BaseText>
+                        <BaseText variant="caption" style={{ color: '#64748b', fontSize: 11, marginTop: 2 }}>
+                          SKU: {item.sku || 'N/A'} • ĐVT: {item.unit || 'Cái'}
+                        </BaseText>
                       </View>
+
                       <TouchableOpacity
                         onPress={() => setCart(cart.filter(c => c.productId !== item.productId))}
                         style={styles.reviewItemDeleteBtn}
                       >
-                        <Ionicons name="trash-outline" size={18} color={colors.error} />
+                        <Ionicons name="trash-outline" size={19} color="#ef4444" />
                       </TouchableOpacity>
                     </View>
 
-                    {/* Bottom row: Price Toggles on left, Inputs on right */}
-                    <View style={styles.reviewItemBottomRow}>
-                      {/* Left: Price Dropdown Selector */}
-                      <View style={styles.reviewItemPriceContainer}>
-                        <TouchableOpacity
-                          onPress={() => {
-                            Alert.alert(
-                              'Chọn đơn giá',
-                              'Chọn loại đơn giá áp dụng cho sản phẩm này:',
-                              [
-                                {
-                                  text: `Bán lẻ (${item.priceRetail.toLocaleString()} đ)`,
-                                  onPress: () => updateCartItemPriceType(item.productId, 'retail')
-                                },
-                                {
-                                  text: `Đại lý (${item.priceDistributor.toLocaleString()} đ)`,
-                                  onPress: () => updateCartItemPriceType(item.productId, 'distributor')
-                                },
-                                { text: 'Hủy bỏ', style: 'cancel' }
-                              ]
-                            );
-                          }}
-                          style={styles.priceSelectDropdown}
-                          activeOpacity={0.7}
-                        >
-                          <BaseText variant="caption" style={styles.priceSelectText}>
-                            {item.price === item.priceRetail ? 'Lẻ' : 'Sỉ'}: {item.price.toLocaleString()} đ
-                          </BaseText>
-                          <Ionicons name="chevron-down" size={10} color="#64748b" style={{ marginLeft: 4 }} />
-                        </TouchableOpacity>
+                    {/* Middle Row: Price Selector, Quantity, Discount % */}
+                    <View style={styles.reviewItemControlsRow}>
+                      {/* Price Dropdown Selector */}
+                      <TouchableOpacity
+                        onPress={() => {
+                          Alert.alert(
+                            'Chọn đơn giá',
+                            'Chọn loại đơn giá áp dụng cho sản phẩm này:',
+                            [
+                              {
+                                text: `Bán lẻ (${item.priceRetail.toLocaleString()} đ)`,
+                                onPress: () => updateCartItemPriceType(item.productId, 'retail')
+                              },
+                              {
+                                text: `Đại lý (${item.priceDistributor.toLocaleString()} đ)`,
+                                onPress: () => updateCartItemPriceType(item.productId, 'distributor')
+                              },
+                              { text: 'Hủy bỏ', style: 'cancel' }
+                            ]
+                          );
+                        }}
+                        style={styles.priceSelectDropdownBox}
+                        activeOpacity={0.7}
+                      >
+                        <BaseText variant="caption" style={{ fontSize: 11.5, fontWeight: '700', color: '#1e293b' }}>
+                          {item.price === item.priceRetail ? 'Lẻ' : 'Sỉ'}: {item.price.toLocaleString()} đ
+                        </BaseText>
+                        <Ionicons name="chevron-down" size={12} color="#64748b" style={{ marginLeft: 4 }} />
+                      </TouchableOpacity>
+
+                      {/* Quantity Input */}
+                      <View style={styles.inputGroupInline}>
+                        <BaseText variant="caption" style={{ fontSize: 11.5, color: '#64748b', marginRight: 4, fontWeight: '600' }}>SL:</BaseText>
+                        <TextInput
+                          value={item.quantity.toString()}
+                          keyboardType="numeric"
+                          onChangeText={(v) => updateCartItemQty(item.productId, v)}
+                          style={styles.reviewInputQtyBox}
+                        />
                       </View>
 
-                      {/* Right: Inputs */}
-                      <View style={styles.reviewItemInputsContainer}>
-                        <View style={styles.compactInputWrapper}>
-                          <BaseText variant="caption" color="textSecondary" style={styles.compactInputLabel}>SL</BaseText>
-                          <TextInput
-                            value={item.quantity.toString()}
-                            keyboardType="numeric"
-                            onChangeText={(v) => updateCartItemQty(item.productId, v)}
-                            style={styles.reviewInputQty}
-                          />
-                        </View>
+                      {/* Discount % Input */}
+                      <View style={styles.inputGroupInline}>
+                        <BaseText variant="caption" style={{ fontSize: 11.5, color: '#64748b', marginRight: 4, fontWeight: '600' }}>CK (%):</BaseText>
+                        <TextInput
+                          value={item.discountPercent !== undefined && item.discountPercent !== 0 ? item.discountPercent.toString() : '0'}
+                          keyboardType="numeric"
+                          onChangeText={(v) => updateCartItemDiscountPercent(item.productId, v)}
+                          onFocus={() => {
+                            if (item.discountPercent === 0) {
+                              updateCartItemDiscountPercent(item.productId, '');
+                            }
+                          }}
+                          placeholder="0"
+                          style={styles.reviewInputDiscBox}
+                        />
+                      </View>
+                    </View>
 
-                        <View style={[styles.compactInputWrapper, { marginLeft: 8 }]}>
-                          <BaseText variant="caption" color="textSecondary" style={styles.compactInputLabel}>C.Khấu</BaseText>
-                          <TextInput
-                            value={item.discount.toString()}
-                            keyboardType="numeric"
-                            onChangeText={(v) => updateCartItemDiscount(item.productId, v)}
-                            style={styles.reviewInputDisc}
-                          />
-                        </View>
+                    {/* Footer Bar: Discount Amount Badge & Item Total (THÀNH TIỀN) */}
+                    <View style={styles.reviewItemFooterBar}>
+                      <View style={{ flex: 1 }}>
+                        {item.discount > 0 ? (
+                          <View style={styles.discountBadgeBox}>
+                            <BaseText variant="caption" style={{ color: '#dc2626', fontSize: 10.5, fontWeight: 'bold' }}>
+                              Giảm {item.discountPercent}% (-{item.discount.toLocaleString()} đ)
+                            </BaseText>
+                          </View>
+                        ) : (
+                          <BaseText variant="caption" style={{ color: '#94a3b8', fontSize: 11 }}>
+                            Chưa giảm giá
+                          </BaseText>
+                        )}
+                      </View>
+
+                      <View style={{ flexDirection: 'row', alignItems: 'center' }}>
+                        <BaseText variant="caption" style={{ color: '#475569', fontSize: 12, marginRight: 6, fontWeight: '600' }}>
+                          Thành tiền:
+                        </BaseText>
+                        <BaseText variant="body" style={{ fontSize: 14, fontWeight: '800', color: colors.primary }}>
+                          {item.total.toLocaleString()} đ
+                        </BaseText>
                       </View>
                     </View>
                   </View>
@@ -1382,13 +1439,14 @@ export default function CreateOrderScreen() {
 
               <View style={[styles.paymentGrid, { marginTop: spacing.sm }]}>
                 <View style={{ flex: 1 }}>
-                  <BaseText variant="caption" color="textSecondary">Chiết khấu đơn (VND)</BaseText>
+                  <BaseText variant="caption" color="textSecondary" style={{ marginBottom: 4 }}>Chiết khấu đơn (%)</BaseText>
                   <TextInput
-                    value={discountAmountStr}
+                    value={discountPercentStr}
                     keyboardType="numeric"
-                    onChangeText={(v) => setDiscountAmountStr(formatVndInput(v))}
-                    onFocus={() => { if (discountAmountStr === '0') setDiscountAmountStr(''); }}
-                    onBlur={() => { if (discountAmountStr === '') setDiscountAmountStr('0'); }}
+                    onChangeText={(v) => setDiscountPercentStr(v)}
+                    onFocus={() => { if (discountPercentStr === '0') setDiscountPercentStr(''); }}
+                    onBlur={() => { if (discountPercentStr === '') setDiscountPercentStr('0'); }}
+                    placeholder="VD: 5 cho 5%"
                     style={styles.formInput}
                   />
                 </View>
@@ -1422,7 +1480,9 @@ export default function CreateOrderScreen() {
                   <BaseText variant="body" style={{ fontWeight: 'bold' }}>{totalItemsAmount.toLocaleString()} đ</BaseText>
                 </View>
                 <View style={styles.summaryRow}>
-                  <BaseText variant="body" color="textSecondary">Chiết khấu đơn:</BaseText>
+                  <BaseText variant="body" color="textSecondary">
+                    Chiết khấu đơn{discountPercent > 0 ? ` (${discountPercent}%)` : ''}:
+                  </BaseText>
                   <BaseText variant="body" style={{ fontWeight: 'bold' }}>-{discountAmount.toLocaleString()} đ</BaseText>
                 </View>
                 <View style={[styles.summaryRow, { borderTopWidth: 1, borderTopColor: '#cbd5e1', paddingTop: spacing.xs, marginTop: spacing.xs }]}>
@@ -1487,7 +1547,7 @@ export default function CreateOrderScreen() {
           </ScrollView>
 
           {/* Sticky Checkout Confirm Bar (Compact Version) */}
-          <View style={[styles.compactCheckoutBottomBar, { borderTopColor: colors.border }]}>
+          <View style={[styles.compactCheckoutBottomBar, { borderTopColor: colors.border, paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) + 8 }]}>
             <View style={{ flex: 1 }}>
               <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10 }}>GHI NỢ CÔNG NỢ</BaseText>
               <BaseText variant="body" style={{ fontWeight: 'bold', color: colors.error, fontSize: 13 }}>
@@ -2138,6 +2198,91 @@ const styles = StyleSheet.create({
     paddingHorizontal: 14,
     paddingVertical: 8,
     justifyContent: 'center',
+  },
+  reviewItemCardContainer: {
+    backgroundColor: '#ffffff',
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    marginBottom: 10,
+    overflow: 'hidden',
+  },
+  reviewItemHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    padding: 10,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#f1f5f9',
+  },
+  reviewItemImgSquare: {
+    width: 44,
+    height: 44,
+    borderRadius: 6,
+    backgroundColor: '#f1f5f9',
+  },
+  reviewItemControlsRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+  },
+  priceSelectDropdownBox: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: '#f8fafc',
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    paddingHorizontal: 8,
+    paddingVertical: 5,
+  },
+  inputGroupInline: {
+    flexDirection: 'row',
+    alignItems: 'center',
+  },
+  reviewInputQtyBox: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    width: 46,
+    height: 32,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: 'bold',
+    backgroundColor: '#fff',
+    color: '#0f172a',
+    paddingVertical: 0,
+  },
+  reviewInputDiscBox: {
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    borderRadius: 6,
+    width: 46,
+    height: 32,
+    textAlign: 'center',
+    fontSize: 13,
+    fontWeight: 'bold',
+    backgroundColor: '#fff',
+    color: '#0f172a',
+    paddingVertical: 0,
+  },
+  reviewItemFooterBar: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 10,
+    paddingVertical: 8,
+    borderTopWidth: 1,
+    borderTopColor: '#f1f5f9',
+  },
+  discountBadgeBox: {
+    backgroundColor: '#fef2f2',
+    paddingHorizontal: 6,
+    paddingVertical: 2,
+    borderRadius: 4,
+    alignSelf: 'flex-start',
   },
   reviewItemImg: {
     width: 40,

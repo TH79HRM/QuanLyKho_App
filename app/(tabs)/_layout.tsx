@@ -9,6 +9,7 @@ import {
   Dimensions,
   Easing,
   Image,
+  Platform,
 } from 'react-native';
 import { Tabs, useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -117,8 +118,8 @@ export default function TabLayout() {
           tabBarStyle: {
             backgroundColor: colors.background,
             borderTopColor: colors.border,
-            height: 60 + (insets.bottom > 0 ? insets.bottom - 4 : 0),
-            paddingBottom: 8 + (insets.bottom > 0 ? insets.bottom - 4 : 0),
+            height: 60 + Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 0),
+            paddingBottom: 8 + Math.max(insets.bottom, Platform.OS === 'android' ? 14 : 0),
             paddingTop: 8,
           },
           tabBarLabelStyle: {

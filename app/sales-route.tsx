@@ -451,7 +451,7 @@ export default function SalesRouteScreen() {
         )}
 
         {/* Sticky bottom check-in button */}
-        <View style={S.actionContainer}>
+        <View style={[S.actionContainer, { paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) + 8 }]}>
           <TouchableOpacity
             style={[S.checkInBtn, { backgroundColor: colors.primary }]}
             onPress={handleStartCheckIn}

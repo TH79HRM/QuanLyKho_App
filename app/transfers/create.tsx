@@ -10,6 +10,7 @@ import {
   ActivityIndicator,
   Alert,
   Modal,
+  Platform,
 } from 'react-native';
 import { useRouter } from 'expo-router';
 import { Ionicons } from '@expo/vector-icons';
@@ -754,7 +755,7 @@ export default function CreateTransferScreen() {
       )}
 
       {/* Floating Bottom Submission Bar */}
-      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, 12) }]}>
+      <View style={[styles.bottomBar, { paddingBottom: Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 12) + 8 }]}>
         <View>
           <BaseText variant="caption" style={{ color: '#64748B' }}>
             Tổng số lượng: <BaseText variant="caption" style={{ fontWeight: '700', color: '#0F172A' }}>{totalSelectedQty}</BaseText>
