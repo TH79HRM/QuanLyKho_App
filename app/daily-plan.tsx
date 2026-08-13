@@ -334,7 +334,7 @@ export default function DailyPlanScreen() {
           setMidOrders(String(stats?.ordersActual || plan.ordersTarget || '0'));
           setMidCustomers(String(plan.newCustomersTarget || '1'));
           setMidRevenuePlan(String(plan.revenueTarget || '2000000'));
-          setMidSales(String(stats?.revenueActual || plan.salesTarget || '0'));
+          setMidSales(String(stats?.revenueActual ?? '0'));
 
           // Pre-fill live stats into EOD form by default (overridden if EOD report exists)
           setEodVisits(String(stats?.visitsActual || plan.visitsTarget || '0'));
@@ -412,8 +412,7 @@ export default function DailyPlanScreen() {
       !newSkuTarget.trim() ||
       !ordersTarget.trim() ||
       !newCustomersTarget.trim() ||
-      !revenueTarget.trim() ||
-      !salesTarget.trim()
+      !revenueTarget.trim()
     ) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ tất cả các mục tiêu bắt buộc.');
       return;
@@ -872,18 +871,10 @@ export default function DailyPlanScreen() {
                 style={S.textInput}
                 keyboardType="numeric"
                 value={formatVNDNoSuffix(revenueTarget)}
-                onChangeText={(val) => handleCurrencyChange(val, setRevenueTarget)}
-                placeholder="2.000.000"
-              />
-            </View>
-
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Doanh số:</BaseText>
-              <TextInput
-                style={S.textInput}
-                keyboardType="numeric"
-                value={formatVNDNoSuffix(salesTarget)}
-                onChangeText={(val) => handleCurrencyChange(val, setSalesTarget)}
+                onChangeText={(val) => {
+                  handleCurrencyChange(val, setRevenueTarget);
+                  handleCurrencyChange(val, setSalesTarget);
+                }}
                 placeholder="2.000.000"
               />
             </View>
@@ -1010,22 +1001,20 @@ export default function DailyPlanScreen() {
             <View style={S.inputRow}>
               <BaseText style={S.inputLabel}>Kế Hoạch DS Ngày:</BaseText>
               <TextInput
-                style={S.textInput}
-                keyboardType="numeric"
+                style={[S.textInput, { backgroundColor: '#f1f5f9', color: '#64748b' }]}
+                editable={false}
                 value={formatVNDNoSuffix(midRevenuePlan)}
-                onChangeText={(val) => handleCurrencyChange(val, setMidRevenuePlan)}
-                placeholder="2.000.000"
               />
             </View>
 
             <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Doanh số:</BaseText>
+              <BaseText style={S.inputLabel}>Doanh số (Thực tế):</BaseText>
               <TextInput
                 style={S.textInput}
                 keyboardType="numeric"
                 value={formatVNDNoSuffix(midSales)}
                 onChangeText={(val) => handleCurrencyChange(val, setMidSales)}
-                placeholder="2.000.000"
+                placeholder="0"
               />
             </View>
           </View>
@@ -1619,7 +1608,7 @@ export default function DailyPlanScreen() {
                     <View style={{ gap: 6 }}>
                       <BaseText style={{ fontSize: 12, color: '#334155' }}>• Viếng thăm: <BaseText style={{ fontWeight: '700' }}>{todayMidDayReport.visitsActual || 0}</BaseText></BaseText>
                       <BaseText style={{ fontSize: 12, color: '#334155' }}>• Đơn hàng: <BaseText style={{ fontWeight: '700' }}>{todayMidDayReport.ordersActual || 0}</BaseText></BaseText>
-                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh số đạt: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayMidDayReport.salesActual || todayMidDayReport.revenueActual || 0)}</BaseText></BaseText>
+                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh số đạt: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayMidDayReport.salesActual !== undefined && todayMidDayReport.salesActual !== null ? todayMidDayReport.salesActual : 0)}</BaseText></BaseText>
                       {todayMidDayReport.notes ? (
                         <BaseText style={{ fontSize: 12, color: '#64748b', fontStyle: 'italic', marginTop: 4 }}>Ghi chú: {todayMidDayReport.notes}</BaseText>
                       ) : null}

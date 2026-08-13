@@ -362,7 +362,7 @@ export default function BarcodeScanScreen() {
         fromWarehouseId: selectedWarehouse._id,
         partnerName: 'Quét xuất kho hàng loạt',
         notes: 'Xuất kho hàng loạt từ Scanner di động',
-        status: 'COMPLETED',
+        status: 'PENDING',
         items: draftItems.map(item => ({
           productId: item.productId,
           batchId: item.selectedBatchId || null,
@@ -467,7 +467,7 @@ export default function BarcodeScanScreen() {
         fromWarehouseId: selectedWarehouse._id,
         partnerName: 'Quét xuất kho',
         notes: exportNotes,
-        status: 'COMPLETED',
+        status: 'PENDING',
         items: [
           {
             productId: scannedProduct.product._id,
