@@ -25,6 +25,7 @@ import BaseButton from '../../components/ui/BaseButton';
 import BaseText from '../../components/ui/BaseText';
 import { useAuth } from '../../hooks/useAuth';
 import { useTheme } from '../../hooks/useTheme';
+import { requestLocationPermissions } from '../../services/locationTracking';
 
 const loginSchema = z.object({
   username: z.string().min(4, 'Tên đăng nhập hoặc Email tối thiểu phải từ 4 ký tự'),
@@ -85,6 +86,7 @@ export default function LoginScreen() {
       }
 
       await login(data.username, data.password);
+      requestLocationPermissions();
       Toast.show({
         type: 'success',
         text1: t('auth.login_success', 'Đăng nhập thành công'),

@@ -3,7 +3,7 @@
     "name": "DMS-WMS T&H 79",
     "slug": "appcuatoi",
     "scheme": "appcuatoi",
-    "version": "1.0.5",
+    "version": "1.0.6",
     "orientation": "portrait",
     "icon": "./assets/icons/logoapp_02.png",
     "userInterfaceStyle": "light",
@@ -23,6 +23,13 @@
           "apiKey": "AIzaSyBetEmFvqSg_a8oCX3x-154SjFUmdi-IzQ"
         }
       },
+      "permissions": [
+        "ACCESS_FINE_LOCATION",
+        "ACCESS_COARSE_LOCATION",
+        "ACCESS_BACKGROUND_LOCATION",
+        "FOREGROUND_SERVICE",
+        "FOREGROUND_SERVICE_LOCATION"
+      ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icons/logoapp_02.png",
         "backgroundColor": "#ffffff"
@@ -37,7 +44,9 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền truy cập vị trí để chấm công."
+          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền truy cập vị trí để chấm công và giám sát GPS ca làm việc.",
+          "isAndroidBackgroundLocationEnabled": true,
+          "isIosBackgroundLocationEnabled": true
         }
       ],
       [

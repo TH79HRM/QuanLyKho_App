@@ -25,6 +25,7 @@ import { useAuth } from '../../hooks/useAuth';
 import { getRoleLabel } from '../../utils/roleHelper';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
+import { startLiveTracking, stopLiveTracking } from '../../services/locationTracking';
 
 // Dynamic import – works even before native rebuild
 let Location: typeof import('expo-location') | null = null;
@@ -149,7 +150,13 @@ export default function AttendanceScreen() {
     try {
       setTodayLoading(true);
       const res = await api.get('/timekeeping/my-status');
-      if (res.data?.status === 'success') setTodayLog(res.data.data);
+      if (res.data?.status === 'success') {
+        const log = res.data.data;
+        setTodayLog(log);
+        if (log?.checkInTime && !log?.checkOutTime && (user?.id || user?._id)) {
+          startLiveTracking(user.id || user._id);
+        }
+      }
     } catch { } finally { setTodayLoading(false); }
   };
   useEffect(() => { fetchToday(); }, []);
@@ -257,6 +264,9 @@ export default function AttendanceScreen() {
           Toast.show({ type: 'success', text1: 'CHECK-IN THÀNH CÔNG!' });
           setCapturedPhoto(null);
           await fetchToday();
+          if (user?.id || user?._id) {
+            await startLiveTracking(user.id || user._id);
+          }
         } else {
           Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
         }
@@ -320,6 +330,7 @@ export default function AttendanceScreen() {
                 Toast.show({ type: 'success', text1: 'CHECK-OUT THÀNH CÔNG!' });
                 setCapturedPhoto(null);
                 await fetchToday();
+                stopLiveTracking(user?.id || user?._id);
               } else {
                 Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
               }
