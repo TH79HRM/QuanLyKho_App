@@ -87,7 +87,13 @@ export default function ReportsScreen() {
   const [loading, setLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
   const [submitting, setSubmitting] = useState(false);
-
+  const [mapType, setMapType] = useState<'standard' | 'satellite' | 'hybrid'>('standard');
+  const [showRoute, setShowRoute] = useState(true);
+  const [isMapExpanded, setIsMapExpanded] = useState(false);
+  const [isTimelineExpanded, setIsTimelineExpanded] = useState(false);
+  const [showTimelineSheet, setShowTimelineSheet] = useState(false);
+  const [fullScreenImage, setFullScreenImage] = useState<string | null>(null);
+  
   // List of check-ins for today
   const [checkIns, setCheckIns] = useState<CheckInPoint[]>([]);
 
@@ -168,6 +174,19 @@ export default function ReportsScreen() {
       }
     } catch (err) {
       console.warn('Lỗi lấy vị trí GPS hiện tại:', err);
+    }
+  };
+
+  const handleRecenterMap = () => {
+    obtainCurrentLocation();
+    if (currentCoords) {
+      const newRegion = {
+        latitude: currentCoords.latitude,
+        longitude: currentCoords.longitude,
+        latitudeDelta: 0.015,
+        longitudeDelta: 0.015,
+      };
+      mapRef.current?.animateToRegion(newRegion, 800);
     }
   };
 
@@ -358,18 +377,16 @@ export default function ReportsScreen() {
     return `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}`;
   };
 
-
-
   return (
     <View style={[styles.container, { backgroundColor: '#F8FAFC' }]}>
-
-      {/* Curved Top Header Banner ("Mái vòm") */}
+      
+      {/* Compact Curved Top Header Banner */}
       <View style={[
         styles.headerBanner,
         {
           backgroundColor: colors.primary,
-          paddingTop: Math.max(insets.top, 12),
-          paddingBottom: 22,
+          paddingTop: Math.max(insets.top, 8),
+          paddingBottom: 14,
           borderBottomLeftRadius: 16,
           borderBottomRightRadius: 16,
         }
@@ -380,30 +397,31 @@ export default function ReportsScreen() {
           ) : (
             <View style={[styles.headerAvatarCircle, { backgroundColor: 'rgba(255, 255, 255, 0.2)' }]}>
               <BaseText style={styles.headerAvatarText}>
-                {user?.name?.charAt(0).toUpperCase() || 'N'}
+                {user?.name?.charAt(0).toUpperCase() || 'K'}
               </BaseText>
             </View>
           )}
           <View style={styles.headerProfileTexts}>
             <BaseText style={styles.headerTitle}>Tuyến bán hàng & GPS</BaseText>
             <BaseText style={styles.headerSubtitle}>
-              {user?.name || 'Nhật Anh'} • {getRoleLabel(user?.role)}
+              {user?.name || 'Khắc Sang'} • {getRoleLabel(user?.role)}
             </BaseText>
           </View>
         </View>
       </View>
 
-      {/* Map View */}
-      <View style={styles.mapContainer}>
+      {/* Map View Section (Takes full screen by default) */}
+      <View style={styles.mapContainerFull}>
         <MapView
           ref={mapRef}
           style={styles.map}
           initialRegion={currentRegion}
           showsUserLocation={true}
-          showsMyLocationButton={true}
+          showsMyLocationButton={false}
+          mapType={mapType}
         >
           {/* Draw connecting route line */}
-          {polylineCoords.length > 1 && (
+          {showRoute && polylineCoords.length > 1 && (
             <Polyline
               coordinates={polylineCoords}
               strokeColor={colors.primary}
@@ -423,7 +441,7 @@ export default function ReportsScreen() {
             >
               <View style={[
                 styles.markerPin,
-                { backgroundColor: selectedPoint?._id === point._id ? '#ef4444' : colors.primary }
+                { backgroundColor: selectedPoint?._id === point._id ? '#EF4444' : colors.primary }
               ]}>
                 <BaseText style={styles.markerText}>{index + 1}</BaseText>
               </View>
@@ -431,112 +449,247 @@ export default function ReportsScreen() {
           ))}
         </MapView>
 
-        {/* Map Floating Summary Badge */}
-        <View style={styles.mapSummaryBadge}>
-          <Ionicons name="location-sharp" size={14} color="#059669" />
-          <BaseText style={styles.mapSummaryText}>
-            Hôm nay: <BaseText style={{ fontWeight: '800', color: '#059669' }}>{checkIns.length}</BaseText> điểm check-in
-          </BaseText>
-        </View>
-      </View>
-
-      {/* Bottom Timeline List */}
-      <View style={styles.timelineSection}>
-        <View style={styles.timelineHeader}>
-          <BaseText style={styles.timelineTitle}>Lộ trình ghé thăm hôm nay</BaseText>
-          <TouchableOpacity onPress={onRefresh} style={styles.refreshBtn}>
-            <Ionicons name="refresh-outline" size={18} color="#64748b" />
-          </TouchableOpacity>
-        </View>
-
-        {loading ? (
-          <View style={styles.loaderBox}>
-            <ActivityIndicator size="small" color={colors.primary} />
-            <BaseText style={styles.loaderText}>Đang tải lộ trình GPS...</BaseText>
-          </View>
-        ) : (
-          <ScrollView
-            ref={scrollViewRef}
-            contentContainerStyle={styles.timelineScroll}
-            showsVerticalScrollIndicator={false}
-            refreshControl={
-              <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
-            }
-          >
-            {checkIns.length === 0 ? (
-              <View style={styles.emptyBox}>
-                <Ionicons name="map-outline" size={40} color="#cbd5e1" />
-                <BaseText style={styles.emptyTitle}>Chưa có điểm check-in nào hôm nay</BaseText>
-                <BaseText style={styles.emptySub}>
-                  Bấm nút "Check-in" ở góc trên để chụp hình và lưu vị trí khi ghé thăm khách hàng.
-                </BaseText>
-              </View>
-            ) : (
-              checkIns.map((item, index) => {
-                const isSelected = selectedPoint?._id === item._id;
-                const imgUrl = getFullImageUrl(item.image);
-
-                return (
-                  <TouchableOpacity
-                    key={item._id}
-                    style={[
-                      styles.timelineItemCard,
-                      isSelected && { borderColor: colors.primary, backgroundColor: '#f0fdf4' }
-                    ]}
-                    onPress={() => handleSelectPoint(item)}
-                    activeOpacity={0.8}
-                  >
-                    {/* Time Badge */}
-                    <View style={styles.timelineLeftBar}>
-                      <View style={[styles.timelineNode, isSelected && { backgroundColor: colors.primary }]}>
-                        <BaseText style={styles.timelineNodeText}>{index + 1}</BaseText>
-                      </View>
-                      {index < checkIns.length - 1 && <View style={styles.timelineLine} />}
-                    </View>
-
-                    {/* Content */}
-                    <View style={styles.timelineContent}>
-                      <View style={styles.timelineTitleRow}>
-                        <BaseText style={styles.customerNameText} numberOfLines={1}>
-                          {item.customerName || `Điểm ghé thăm #${index + 1}`}
-                        </BaseText>
-                        <BaseText style={styles.timeTag}>{formatTime(item.createdAt)}</BaseText>
-                      </View>
-
-                      <BaseText style={styles.addressText} numberOfLines={2}>
-                        📍 {item.address}
-                      </BaseText>
-
-                      {item.note ? (
-                        <BaseText style={styles.noteText} numberOfLines={2}>
-                          💬 {item.note}
-                        </BaseText>
-                      ) : null}
-
-                      {/* Image Preview thumbnail if available */}
-                      {item.image ? (
-                        <Image source={{ uri: imgUrl }} style={styles.timelineThumbnail} />
-                      ) : null}
-                    </View>
-                  </TouchableOpacity>
-                );
-              })
-            )}
-          </ScrollView>
-        )}
-      </View>
-
-      {/* Floating Bottom Check-in FAB Button */}
-      <View style={styles.floatingFabContainer} pointerEvents="box-none">
+        {/* Top Left Floating Button: Vị trí của tôi */}
         <TouchableOpacity
-          style={[styles.floatingCheckInBtn, { backgroundColor: colors.primary }]}
-          onPress={handleStartCheckIn}
+          style={styles.myLocationPillBtn}
+          onPress={handleRecenterMap}
           activeOpacity={0.85}
         >
-          <Ionicons name="camera" size={20} color="#FFFFFF" />
-          <BaseText style={styles.floatingCheckInBtnText}>Check-in vị trí</BaseText>
+          <Ionicons name="navigate-outline" size={14} color="#1E293B" />
+          <BaseText style={styles.myLocationPillText}>Vị trí của tôi</BaseText>
         </TouchableOpacity>
+
+        {/* Right Side Compact Toolbar */}
+        <View style={styles.mapRightToolbar}>
+          {/* Open Timeline Sheet Button */}
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setShowTimelineSheet(true)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="list-outline" size={18} color="#334155" />
+            <BaseText style={styles.toolbarBtnText}>
+              Lộ trình
+            </BaseText>
+          </TouchableOpacity>
+
+          <View style={styles.toolbarDivider} />
+
+          {/* Satellite Map Toggle */}
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setMapType(prev => prev === 'standard' ? 'satellite' : 'standard')}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="layers-outline" size={18} color={mapType === 'satellite' ? colors.primary : '#334155'} />
+            <BaseText style={[styles.toolbarBtnText, mapType === 'satellite' && { color: colors.primary, fontWeight: '700' }]}>
+              Bản đồ
+            </BaseText>
+          </TouchableOpacity>
+
+          <View style={styles.toolbarDivider} />
+
+          {/* Route Polyline Toggle */}
+          <TouchableOpacity
+            style={styles.toolbarBtn}
+            onPress={() => setShowRoute(prev => !prev)}
+            activeOpacity={0.8}
+          >
+            <Ionicons name="git-network-outline" size={18} color={showRoute ? colors.primary : '#334155'} />
+            <BaseText style={[styles.toolbarBtnText, showRoute && { color: colors.primary, fontWeight: '700' }]}>
+              Tuyến
+            </BaseText>
+          </TouchableOpacity>
+        </View>
       </View>
+
+      {/* Floating Bottom Action Buttons Bar */}
+      <View style={styles.floatingFabContainer} pointerEvents="box-none">
+        <View style={styles.floatingActionRow}>
+          {/* Left FAB: View Timeline Route */}
+          <TouchableOpacity
+            style={styles.floatingRouteBtn}
+            onPress={() => setShowTimelineSheet(true)}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="list" size={17} color="#0F172A" />
+            <BaseText style={styles.floatingRouteBtnText}>
+              Lộ trình ({checkIns.length})
+            </BaseText>
+          </TouchableOpacity>
+
+          {/* Right FAB: Start Check-in */}
+          <TouchableOpacity
+            style={[styles.floatingCheckInBtn, { backgroundColor: colors.primary }]}
+            onPress={handleStartCheckIn}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="camera" size={18} color="#FFFFFF" />
+            <BaseText style={styles.floatingCheckInBtnText}>Check-in vị trí</BaseText>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Timeline Bottom Sheet Modal (Opens on click) */}
+      <Modal
+        visible={showTimelineSheet}
+        animationType="slide"
+        transparent={true}
+        onRequestClose={() => setShowTimelineSheet(false)}
+      >
+        <View style={styles.sheetOverlay}>
+          <TouchableOpacity
+            style={styles.sheetBackdropTouch}
+            onPress={() => setShowTimelineSheet(false)}
+            activeOpacity={1}
+          />
+
+          <View style={[styles.timelineSheetCard, isTimelineExpanded && styles.timelineSheetCardExpanded]}>
+            {/* Grab Handle Bar (Tapping toggles expand mode) */}
+            <TouchableOpacity
+              style={styles.grabBarHandleTouch}
+              onPress={() => setIsTimelineExpanded(prev => !prev)}
+              activeOpacity={0.7}
+            >
+              <View style={styles.grabBarHandle} />
+            </TouchableOpacity>
+
+            <View style={styles.timelineHeader}>
+              <View style={{ flex: 1 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                  <BaseText style={styles.timelineTitle}>Lộ trình ghé thăm hôm nay</BaseText>
+                  {isTimelineExpanded && (
+                    <View style={styles.expandedBadge}>
+                      <BaseText style={styles.expandedBadgeText}>Mở rộng</BaseText>
+                    </View>
+                  )}
+                </View>
+                <BaseText style={styles.timelineSubtitle}>
+                  Đã check-in <BaseText style={{ color: '#059669', fontWeight: '800' }}>{checkIns.length}</BaseText> điểm trong ngày
+                </BaseText>
+              </View>
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6 }}>
+                {/* Expand / Collapse Toggle Button */}
+                <TouchableOpacity
+                  onPress={() => setIsTimelineExpanded(prev => !prev)}
+                  style={[styles.headerActionBtn, isTimelineExpanded && { backgroundColor: '#ECFDF5' }]}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons
+                    name={isTimelineExpanded ? "contract-outline" : "expand-outline"}
+                    size={18}
+                    color={isTimelineExpanded ? colors.primary : '#475569'}
+                  />
+                </TouchableOpacity>
+
+                {/* Refresh Button */}
+                <TouchableOpacity onPress={onRefresh} style={styles.headerActionBtn} activeOpacity={0.8}>
+                  <Ionicons name="refresh-outline" size={18} color="#475569" />
+                </TouchableOpacity>
+
+                {/* Close Modal Button */}
+                <TouchableOpacity
+                  onPress={() => setShowTimelineSheet(false)}
+                  style={[styles.headerActionBtn, { backgroundColor: '#F1F5F9' }]}
+                  activeOpacity={0.8}
+                >
+                  <Ionicons name="close" size={18} color="#475569" />
+                </TouchableOpacity>
+              </View>
+            </View>
+
+            {loading ? (
+              <View style={styles.loaderBox}>
+                <ActivityIndicator size="small" color={colors.primary} />
+                <BaseText style={styles.loaderText}>Đang tải lộ trình GPS...</BaseText>
+              </View>
+            ) : (
+              <ScrollView
+                ref={scrollViewRef}
+                contentContainerStyle={styles.timelineScroll}
+                showsVerticalScrollIndicator={true}
+                refreshControl={
+                  <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
+                }
+              >
+                {checkIns.length === 0 ? (
+                  <View style={styles.emptyBox}>
+                    <Ionicons name="map-outline" size={40} color="#CBD5E1" />
+                    <BaseText style={styles.emptyTitle}>Chưa có điểm check-in nào hôm nay</BaseText>
+                    <BaseText style={styles.emptySub}>
+                      Bấm nút "Check-in vị trí" bên dưới để chụp ảnh và lưu vị trí khi ghé thăm khách hàng.
+                    </BaseText>
+                  </View>
+                ) : (
+                  checkIns.map((item, index) => {
+                    const isSelected = selectedPoint?._id === item._id;
+                    const imgUrl = getFullImageUrl(item.image);
+
+                    return (
+                      <TouchableOpacity
+                        key={item._id}
+                        style={[
+                          styles.timelineItemCard,
+                          isSelected && { borderColor: colors.primary, backgroundColor: '#F0FDF4' }
+                        ]}
+                        onPress={() => {
+                          handleSelectPoint(item);
+                          setShowTimelineSheet(false);
+                        }}
+                        activeOpacity={0.8}
+                      >
+                        {/* Number Node with Line */}
+                        <View style={styles.timelineLeftBar}>
+                          <View style={[styles.timelineNode, { backgroundColor: isSelected ? colors.primary : '#059669' }]}>
+                            <BaseText style={styles.timelineNodeText}>{index + 1}</BaseText>
+                          </View>
+                          {index < checkIns.length - 1 && <View style={styles.timelineLine} />}
+                        </View>
+
+                        {/* Content Details */}
+                        <View style={styles.timelineContent}>
+                          <View style={styles.timelineTitleRow}>
+                            <BaseText style={styles.customerNameText} numberOfLines={1}>
+                              {item.customerName || `Điểm ghé thăm #${index + 1}`}
+                            </BaseText>
+                            <BaseText style={styles.timeTag}>{formatTime(item.createdAt)}</BaseText>
+                          </View>
+
+                          <BaseText style={styles.addressText} numberOfLines={2}>
+                            📍 {item.address}
+                          </BaseText>
+
+                          {item.note ? (
+                            <BaseText style={styles.noteText} numberOfLines={2}>
+                              💬 {item.note}
+                            </BaseText>
+                          ) : null}
+
+                          {/* Photo Thumbnail - Click to Expand Full Screen */}
+                          {item.image ? (
+                            <TouchableOpacity
+                              onPress={() => setFullScreenImage(imgUrl)}
+                              activeOpacity={0.85}
+                              style={{ marginTop: 8 }}
+                            >
+                              <Image source={{ uri: imgUrl }} style={styles.timelineThumbnail} />
+                              <View style={styles.zoomImageBadge}>
+                                <Ionicons name="expand-outline" size={13} color="#FFF" />
+                                <BaseText style={{ color: '#FFF', fontSize: 10, fontWeight: '700' }}>Phóng to</BaseText>
+                              </View>
+                            </TouchableOpacity>
+                          ) : null}
+                        </View>
+                      </TouchableOpacity>
+                    );
+                  })
+                )}
+              </ScrollView>
+            )}
+          </View>
+        </View>
+      </Modal>
 
       {/* Check-in Modal Form */}
       <Modal
@@ -660,6 +813,23 @@ export default function ReportsScreen() {
         </KeyboardAvoidingView>
       </Modal>
 
+      {/* Full Screen Photo Viewer Modal */}
+      <Modal
+        visible={!!fullScreenImage}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setFullScreenImage(null)}
+      >
+        <View style={styles.fullScreenImageOverlay}>
+          <TouchableOpacity style={styles.fullScreenCloseBtn} onPress={() => setFullScreenImage(null)}>
+            <Ionicons name="close-circle" size={36} color="#FFF" />
+          </TouchableOpacity>
+          {fullScreenImage && (
+            <Image source={{ uri: fullScreenImage }} style={styles.fullScreenImage} resizeMode="contain" />
+          )}
+        </View>
+      </Modal>
+
     </View>
   );
 }
@@ -674,10 +844,9 @@ const styles = StyleSheet.create({
     borderBottomRightRadius: 16,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.12,
+    shadowOpacity: 0.1,
     shadowRadius: 6,
-    elevation: 5,
-    marginBottom: 4,
+    elevation: 4,
   },
   headerProfileRow: {
     flexDirection: 'row',
@@ -686,205 +855,335 @@ const styles = StyleSheet.create({
     paddingHorizontal: 4,
   },
   headerAvatarCircle: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     alignItems: 'center',
     justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: '#FFF',
   },
   headerAvatarImage: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
+    width: 40,
+    height: 40,
+    borderRadius: 20,
     borderWidth: 1.5,
     borderColor: '#FFF',
     resizeMode: 'cover',
   },
   headerAvatarText: {
-    fontSize: 18,
+    fontSize: 16,
     color: '#FFF',
     fontWeight: 'bold',
   },
   headerProfileTexts: {
-    marginLeft: 12,
+    marginLeft: 10,
     flex: 1,
   },
   headerTitle: {
-    fontSize: 15.5,
+    fontSize: 16.5,
     fontWeight: '800',
     color: '#FFF',
   },
   headerSubtitle: {
-    fontSize: 12,
+    fontSize: 11.5,
     color: 'rgba(255, 255, 255, 0.85)',
     fontWeight: '600',
     marginTop: 2,
   },
-  floatingFabContainer: {
-    position: 'absolute',
-    bottom: 16,
-    left: 0,
-    right: 0,
-    alignItems: 'center',
-    zIndex: 99,
+
+  /* Compact Summary Bar */
+  summaryBarWrapper: {
+    paddingHorizontal: 16,
+    marginTop: -12,
+    zIndex: 30,
   },
-  floatingCheckInBtn: {
+  summaryBar: {
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 8,
-    paddingHorizontal: 24,
-    paddingVertical: 12,
-    borderRadius: 26,
-    shadowColor: '#059669',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.35,
-    shadowRadius: 8,
-    elevation: 8,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 20,
+    paddingHorizontal: 14,
+    paddingVertical: 7,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.08,
+    shadowRadius: 6,
+    elevation: 3,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
   },
-  floatingCheckInBtnText: {
-    color: '#FFFFFF',
-    fontSize: 14.5,
-    fontWeight: '800',
+  summaryBarText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#1E293B',
+    marginLeft: 6,
   },
-  mapContainer: {
-    height: 250,
+  dotDivider: {
+    width: 4,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    marginHorizontal: 8,
+  },
+
+  /* Map Container & Floating Overlay Toolbars */
+  mapContainerFull: {
+    flex: 1,
     width: '100%',
     position: 'relative',
+    marginTop: 0,
+  },
+  mapContainer: {
+    height: 240,
+    width: '100%',
+    position: 'relative',
+    marginTop: 6,
+  },
+  mapContainerExpanded: {
+    flex: 1,
+    height: '100%',
+    marginTop: 6,
   },
   map: {
     ...StyleSheet.absoluteFillObject,
   },
-  markerPin: {
-    width: 28,
-    height: 28,
-    borderRadius: 14,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderWidth: 2,
-    borderColor: '#ffffff',
-  },
-  markerText: {
-    color: '#ffffff',
-    fontSize: 12,
-    fontWeight: '800',
-  },
-  mapSummaryBadge: {
+  myLocationPillBtn: {
     position: 'absolute',
-    top: 12,
-    left: 16,
-    backgroundColor: 'rgba(255, 255, 255, 0.92)',
-    paddingHorizontal: 12,
-    paddingVertical: 6,
-    borderRadius: 20,
+    top: 10,
+    left: 12,
     flexDirection: 'row',
     alignItems: 'center',
-    gap: 6,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+    gap: 5,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 11,
+    paddingVertical: 6,
+    borderRadius: 18,
     shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.1,
     shadowRadius: 4,
     elevation: 3,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
   },
-  mapSummaryText: {
-    fontSize: 12,
+  myLocationPillText: {
+    fontSize: 11.5,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  mapRightToolbar: {
+    position: 'absolute',
+    top: 10,
+    right: 12,
+    backgroundColor: '#FFFFFF',
+    borderRadius: 14,
+    paddingVertical: 4,
+    paddingHorizontal: 4,
+    alignItems: 'center',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 4,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  toolbarBtn: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 5,
+    paddingHorizontal: 6,
+  },
+  toolbarBtnText: {
+    fontSize: 9.5,
+    color: '#64748B',
     fontWeight: '600',
-    color: '#334155',
+    marginTop: 2,
   },
+  toolbarDivider: {
+    height: 1,
+    width: 20,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 2,
+  },
+  markerPin: {
+    width: 26,
+    height: 26,
+    borderRadius: 13,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 2,
+    borderColor: '#ffffff',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.2,
+    shadowRadius: 3,
+    elevation: 4,
+  },
+  markerText: {
+    color: '#ffffff',
+    fontSize: 11,
+    fontWeight: '800',
+  },
+
+  /* Timeline Section */
   timelineSection: {
     flex: 1,
     backgroundColor: '#ffffff',
     borderTopLeftRadius: 20,
     borderTopRightRadius: 20,
     marginTop: -12,
-    paddingTop: 14,
+    paddingTop: 4,
     shadowColor: '#000',
-    shadowOffset: { width: 0, height: -3 },
-    shadowOpacity: 0.05,
-    shadowRadius: 6,
-    elevation: 4,
+    shadowOffset: { width: 0, height: -4 },
+    shadowOpacity: 0.06,
+    shadowRadius: 8,
+    elevation: 5,
+  },
+  timelineSectionExpanded: {
+    position: 'absolute',
+    top: 90,
+    left: 0,
+    right: 0,
+    bottom: 0,
+    zIndex: 80,
+    marginTop: 0,
+    borderTopLeftRadius: 24,
+    borderTopRightRadius: 24,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 10,
+  },
+  grabBarHandleTouch: {
+    paddingVertical: 6,
+    width: '100%',
+    alignItems: 'center',
+  },
+  grabBarHandle: {
+    width: 36,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#CBD5E1',
+    alignSelf: 'center',
   },
   timelineHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 16,
-    marginBottom: 10,
+    paddingVertical: 4,
+    marginBottom: 6,
   },
   timelineTitle: {
     fontSize: 15,
     fontWeight: '800',
-    color: '#0f172a',
+    color: '#0F172A',
   },
-  refreshBtn: {
-    padding: 4,
+  expandedBadge: {
+    backgroundColor: '#ECFDF5',
+    paddingHorizontal: 8,
+    paddingVertical: 2,
+    borderRadius: 10,
+    borderWidth: 1,
+    borderColor: '#A7F3D0',
+  },
+  expandedBadgeText: {
+    fontSize: 10,
+    fontWeight: '800',
+    color: '#047857',
+  },
+  timelineSubtitle: {
+    fontSize: 11.5,
+    color: '#64748B',
+    fontWeight: '600',
+    marginTop: 1,
+  },
+  headerActionBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  refreshCircleBtn: {
+    width: 32,
+    height: 32,
+    borderRadius: 16,
+    backgroundColor: '#F1F5F9',
+    alignItems: 'center',
+    justifyContent: 'center',
   },
   loaderBox: {
-    paddingVertical: 30,
+    paddingVertical: 24,
     alignItems: 'center',
   },
   loaderText: {
     marginTop: 8,
-    fontSize: 13,
-    color: '#64748b',
+    fontSize: 12.5,
+    color: '#64748B',
     fontWeight: '600',
   },
   timelineScroll: {
     paddingHorizontal: 16,
-    paddingBottom: 75,
+    paddingBottom: 70,
   },
   emptyBox: {
     alignItems: 'center',
-    paddingVertical: 40,
+    paddingVertical: 30,
     paddingHorizontal: 20,
   },
   emptyTitle: {
-    fontSize: 15,
+    fontSize: 14.5,
     fontWeight: '700',
     color: '#475569',
-    marginTop: 10,
+    marginTop: 8,
   },
   emptySub: {
-    fontSize: 12.5,
-    color: '#94a3b8',
+    fontSize: 12,
+    color: '#94A3B8',
     textAlign: 'center',
     marginTop: 4,
-    lineHeight: 18,
+    lineHeight: 17,
   },
   timelineItemCard: {
     flexDirection: 'row',
-    backgroundColor: '#ffffff',
+    backgroundColor: '#FFFFFF',
     borderRadius: 12,
     padding: 12,
-    marginBottom: 12,
+    marginBottom: 10,
     borderWidth: 1,
-    borderColor: '#f1f5f9',
+    borderColor: '#F1F5F9',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 1 },
+    shadowOpacity: 0.04,
+    shadowRadius: 4,
+    elevation: 1,
   },
   timelineLeftBar: {
     alignItems: 'center',
-    width: 32,
+    width: 28,
     marginRight: 8,
   },
   timelineNode: {
     width: 24,
     height: 24,
     borderRadius: 12,
-    backgroundColor: '#64748b',
     alignItems: 'center',
     justifyContent: 'center',
   },
   timelineNodeText: {
-    color: '#ffffff',
+    color: '#FFFFFF',
     fontSize: 11,
     fontWeight: '800',
   },
   timelineLine: {
     width: 2,
     flex: 1,
-    backgroundColor: '#e2e8f0',
+    backgroundColor: '#E2E8F0',
     marginTop: 4,
   },
   timelineContent: {
@@ -896,37 +1195,142 @@ const styles = StyleSheet.create({
     justifyContent: 'space-between',
   },
   customerNameText: {
-    fontSize: 14.5,
+    fontSize: 14,
     fontWeight: '800',
-    color: '#0f172a',
+    color: '#0F172A',
     flex: 1,
   },
   timeTag: {
-    fontSize: 11.5,
+    fontSize: 11,
     fontWeight: '700',
     color: '#059669',
-    backgroundColor: '#ecfdf5',
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    borderRadius: 6,
   },
   addressText: {
     fontSize: 12,
     color: '#475569',
-    marginTop: 4,
+    marginTop: 3,
+    lineHeight: 16,
   },
   noteText: {
-    fontSize: 12,
-    color: '#64748b',
+    fontSize: 11.5,
+    color: '#64748B',
     fontStyle: 'italic',
-    marginTop: 4,
+    marginTop: 3,
   },
   timelineThumbnail: {
     width: '100%',
-    height: 120,
+    height: 90,
     borderRadius: 8,
-    marginTop: 8,
     resizeMode: 'cover',
+  },
+  zoomImageBadge: {
+    position: 'absolute',
+    bottom: 6,
+    right: 6,
+    backgroundColor: 'rgba(15, 23, 42, 0.75)',
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 4,
+    paddingHorizontal: 8,
+    paddingVertical: 3,
+    borderRadius: 6,
+  },
+
+  /* Floating FAB Button */
+  floatingFabContainer: {
+    position: 'absolute',
+    bottom: 12,
+    left: 0,
+    right: 0,
+    alignItems: 'center',
+    zIndex: 99,
+  },
+  floatingActionRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingHorizontal: 16,
+  },
+  floatingRouteBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    backgroundColor: '#FFFFFF',
+    paddingHorizontal: 16,
+    paddingVertical: 10,
+    borderRadius: 22,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.12,
+    shadowRadius: 6,
+    elevation: 5,
+    borderWidth: 1,
+    borderColor: '#E2E8F0',
+  },
+  floatingRouteBtnText: {
+    color: '#0F172A',
+    fontSize: 13,
+    fontWeight: '700',
+  },
+  floatingCheckInBtn: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderRadius: 22,
+    shadowColor: '#059669',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.3,
+    shadowRadius: 6,
+    elevation: 6,
+  },
+  floatingCheckInBtnText: {
+    color: '#FFFFFF',
+    fontSize: 13.5,
+    fontWeight: '800',
+  },
+
+  /* Sheet Modal Overlay */
+  sheetOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.45)',
+    justifyContent: 'flex-end',
+  },
+  sheetBackdropTouch: {
+    flex: 1,
+  },
+  timelineSheetCard: {
+    backgroundColor: '#ffffff',
+    borderTopLeftRadius: 22,
+    borderTopRightRadius: 22,
+    height: '65%',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: -6 },
+    shadowOpacity: 0.15,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  timelineSheetCardExpanded: {
+    height: '92%',
+  },
+
+  /* Full Screen Photo Viewer Modal */
+  fullScreenImageOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.92)',
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  fullScreenCloseBtn: {
+    position: 'absolute',
+    top: 44,
+    right: 20,
+    zIndex: 100,
+  },
+  fullScreenImage: {
+    width: '100%',
+    height: '80%',
   },
 
   /* Modal Form Styles */
@@ -1025,14 +1429,10 @@ const styles = StyleSheet.create({
     height: 160,
     resizeMode: 'cover',
   },
-  retakeRow: {
+  retakeBtn: {
     position: 'absolute',
     bottom: 8,
     right: 8,
-    flexDirection: 'row',
-    gap: 6,
-  },
-  retakeBtn: {
     backgroundColor: 'rgba(15, 23, 42, 0.8)',
     flexDirection: 'row',
     alignItems: 'center',
