@@ -2,14 +2,15 @@ import * as Location from 'expo-location';
 import { io, Socket } from 'socket.io-client';
 import { Alert } from 'react-native';
 import api from './api';
+import { API_URL } from '../src/config/env';
 
 let socket: Socket | null = null;
 let locationSubscription: Location.LocationSubscription | null = null;
 let currentTrackingUserId: string | null = null;
 
-// Get Socket Server URL from Axios Base URL
+// Get Socket Server URL from Axios Base URL or .env
 const getSocketServerUrl = () => {
-  const baseURL = api.defaults.baseURL || 'http://localhost:5005/api';
+  const baseURL = api.defaults.baseURL || API_URL || 'https://serverqlkhohcm.daututh79.com/api';
   return baseURL.replace(/\/api\/?$/, '');
 };
 

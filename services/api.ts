@@ -10,8 +10,8 @@ const SECRET_KEY = 'SecretXinXo123';
 
 // Helper to ensure base URL ends with '/api' for backend compatibility
 const getBaseURL = (url: string) => {
-  if (!url) return 'http://localhost:5005/api';
-  const cleanedUrl = url.replace(/\/+$/, '');
+  const targetUrl = (url && url.trim() !== '') ? url.trim() : 'https://serverqlkhohcm.daututh79.com/api';
+  const cleanedUrl = targetUrl.replace(/\/+$/, '');
   return cleanedUrl.endsWith('/api') ? cleanedUrl : `${cleanedUrl}/api`;
 };
 
