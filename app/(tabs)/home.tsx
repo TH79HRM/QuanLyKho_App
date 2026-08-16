@@ -1,1445 +1,1014 @@
-import React, { useState, useEffect } from 'react';
+import React, { useEffect, useState, useRef, useCallback } from 'react';
 import {
   View,
-  Image,
   StyleSheet,
   ScrollView,
+  Animated,
+  TouchableOpacity,
   RefreshControl,
   ActivityIndicator,
-  TouchableOpacity,
+  Platform,
+  Image,
   Dimensions,
   Modal,
-  TouchableWithoutFeedback,
   FlatList,
-  Alert,
-  Animated,
 } from 'react-native';
-import Svg, { Path, Defs, LinearGradient, Stop, Line, Circle, G } from 'react-native-svg';
-import { Ionicons } from '@expo/vector-icons';
-import { useTranslation } from 'react-i18next';
-import Toast from 'react-native-toast-message';
-import { useRouter } from 'expo-router';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
+import { useTranslation } from 'react-i18next';
+import { useFocusEffect, useRouter } from 'expo-router';
+import { Ionicons } from '@expo/vector-icons';
+import Svg, { Path, Circle, Defs, LinearGradient, Stop } from 'react-native-svg';
+import Toast from 'react-native-toast-message';
 
 import BaseText from '../../components/ui/BaseText';
 import BaseCard from '../../components/ui/BaseCard';
-import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
 import { useTheme } from '../../hooks/useTheme';
 import { useAuth } from '../../hooks/useAuth';
-import { useAppPermissions } from '../../hooks/useAppPermissions';
-import { getRoleLabel } from '../../utils/roleHelper';
 import api from '../../services/api';
+import { API_URL } from '../../src/config/env';
+
+const { width: WINDOW_WIDTH } = Dimensions.get('window');
+const CHART_WIDTH = WINDOW_WIDTH - 72;
+
+interface MetricData {
+  revenue: string;
+  paid: string;
+  debt: string;
+  target: string;
+  percent: number;
+  orders: number;
+  successRate: string;
+  newStores: number;
+  avgTime: string;
+  commission: string;
+  weeklyHeights: number[];
+  weeklyRevenue: string[];
+  statusCounts: {
+    completed: number;
+    shipping: number;
+    pending: number;
+    cancelled: number;
+  };
+  statusPercents: {
+    completed: number;
+    shipping: number;
+    pending: number;
+    cancelled: number;
+  };
+}
+
+const getFullAvatarUrl = (path: string | null | undefined) => {
+  if (!path) return null;
+  if (path.startsWith('http://') || path.startsWith('https://') || path.startsWith('data:')) {
+    return path;
+  }
+  const cleanBase = API_URL.replace(/\/api\/?$/, '');
+  const cleanPath = path.startsWith('/') ? path : `/${path}`;
+  return `${cleanBase}${cleanPath}`;
+};
+
+import { getRoleLabel } from '../../utils/roleHelper';
+
+// Smooth Bezier Curve Path Generator
+const getCurvePath = (points: { x: number; y: number }[]) => {
+  if (points.length < 2) return '';
+  let d = `M ${points[0].x} ${points[0].y}`;
+  for (let i = 0; i < points.length - 1; i++) {
+    const curr = points[i];
+    const next = points[i + 1];
+    const cp1x = curr.x + (next.x - curr.x) / 3;
+    const cp1y = curr.y;
+    const cp2x = curr.x + 2 * (next.x - curr.x) / 3;
+    const cp2y = next.y;
+    d += ` C ${cp1x} ${cp1y}, ${cp2x} ${cp2y}, ${next.x} ${next.y}`;
+  }
+  return d;
+};
+
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 
 export default function HomeScreen() {
   const { t } = useTranslation();
   const router = useRouter();
-  const insets = useSafeAreaInsets();
   const { colors, spacing, borderRadius } = useTheme();
   const { user } = useAuth();
+  const insets = useSafeAreaInsets();
   const { hasPermission, loadingPermissions } = useAppPermissions();
 
+  const [activeFilter, setActiveFilter] = useState<'this_month' | 'last_month' | 'today'>('this_month');
+  const [ordersList, setOrdersList] = useState<any[]>([]);
   const [loading, setLoading] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
 
-  // Inventory Stats State
-  const [stats, setStats] = useState({
-    totalActual: 0,
-    totalReserved: 0,
-    totalInTransit: 0,
-    totalAvailable: 0,
-    warehouseCount: 0,
-    skuCount: 0,
-    lowStockCount: 0,
-    expiringBatchCount: 0,
-    doanhSoThang: 0,
-    doanhSoPercentageChange: 0,
-    debtOverdue: 0,
-    customerCountOverdue: 0,
-    completedToday: 0,
-    completedPercentageChange: 0,
-    activeSalesCount: 0,
-    totalSalesCount: 0,
-    pointsNotVisited: 0,
-  });
+  // Commission and KPI API stats states
+  const [thisMonthCommStats, setThisMonthCommStats] = useState<any>(null);
+  const [lastMonthCommStats, setLastMonthCommStats] = useState<any>(null);
+  const [thisMonthCommLogs, setThisMonthCommLogs] = useState<any[]>([]);
+  const [lastMonthCommLogs, setLastMonthCommLogs] = useState<any[]>([]);
 
-  // Executive lists state
-  const [lists, setLists] = useState({
-    recentOrders: [] as any[],
-    topSales: [] as any[],
-    topProducts: [] as any[],
-    overdueDebts: [] as any[],
-    expiringBatchesList: [] as any[],
-  });
-
-  const [chartTimeframe, setChartTimeframe] = useState<'daily' | 'weekly' | 'monthly'>('monthly');
-  const [activeIndex, setActiveIndex] = useState<number | null>(6); // Default to T7 (index 6) for mockup visual peak
-
-  const [detailVisible, setDetailVisible] = useState(false);
-  const [selectedOrderId, setSelectedOrderId] = useState<string | null>(null);
-  const [selectedOrderDetails, setSelectedOrderDetails] = useState<any>(null);
-  const [detailsLoading, setDetailsLoading] = useState(false);
-
-  // State thông báo của bản thân
-  const [notifModalVisible, setNotifModalVisible] = useState(false);
-  const [visibleLimit, setVisibleLimit] = useState(10);
+  // Notifications State
   const [notifications, setNotifications] = useState<any[]>([]);
-
-  // State Hộp thoại thông báo tùy chỉnh thiết kế cao cấp
-  const [customAlertVisible, setCustomAlertVisible] = useState(false);
+  const [notifModalVisible, setNotifModalVisible] = useState(false);
   const [selectedNotifForAlert, setSelectedNotifForAlert] = useState<any>(null);
 
-  // State Dữ liệu biểu đồ doanh thu Real-time
-  const [chartDataDaily, setChartDataDaily] = useState<any[]>([]);
-  const [chartDataWeekly, setChartDataWeekly] = useState<any[]>([]);
-  const [chartDataMonthly, setChartDataMonthly] = useState<any[]>([]);
+  const avatarUrl = getFullAvatarUrl(user?.avatarUrl);
 
-  // Sắp xếp: Chưa đọc xếp lên đầu, đã đọc xếp xuống dưới cùng. Trong cùng nhóm sắp xếp theo thời gian mới nhất.
-  const visibleNotifications = [...notifications].sort((a, b) => {
-    if (a.unread && !b.unread) return -1;
-    if (!a.unread && b.unread) return 1;
-    const dateA = new Date(a.createdAt || 0).getTime();
-    const dateB = new Date(b.createdAt || 0).getTime();
-    return dateB - dateA;
-  });
+  // Chart Reflow Animations
+  const progressAnim = useRef(new Animated.Value(0)).current;
+  const bar1 = useRef(new Animated.Value(0)).current;
+  const bar2 = useRef(new Animated.Value(0)).current;
+  const bar3 = useRef(new Animated.Value(0)).current;
+  const bar4 = useRef(new Animated.Value(0)).current;
 
-  const unreadCount = notifications.filter(n => n.unread).length;
+  const unreadCount = notifications.filter(n => n.unread || !n.read).length;
 
-  const fetchNotifications = async () => {
-    try {
-      const response = await api.get('/notifications');
-      if (response.data.status === 'success') {
-        setNotifications(response.data.data);
-      }
-    } catch (e) {
-      console.warn('Failed to fetch notifications from database:', e);
-    }
-  };
-
-  const handleNotifClick = (notifItem: any) => {
-    setSelectedNotifForAlert(notifItem);
-    setCustomAlertVisible(true);
-  };
-
-  const handleMarkAllRead = async () => {
+  // Mark all notifications as read
+  const markAllNotifsAsRead = async () => {
     try {
       await api.patch('/notifications/read-all');
-      setNotifications(prev => prev.map(n => ({ ...n, unread: false })));
-    } catch (e) {
-      console.warn('Failed to mark all notifications as read in database:', e);
+      setNotifications(prev => prev.map(n => ({ ...n, unread: false, read: true })));
+      Toast.show({
+        type: 'success',
+        text1: 'Thông báo',
+        text2: 'Đã đánh dấu tất cả thông báo là đã đọc',
+      });
+    } catch (err) {
+      console.warn('Lỗi đánh dấu đã đọc tất cả:', err);
     }
   };
 
-  // Hiệu ứng chuông thông báo lắc lư
-  const shakeAnim = React.useRef(new Animated.Value(0)).current;
+  // Smart Click Action Handler when a notification item is tapped
+  const handleNotificationClick = async (item: any) => {
+    // 1. Mark as read immediately
+    if (item.unread || !item.read) {
+      setNotifications(prev => prev.map(n => n._id === item._id ? { ...n, unread: false, read: true } : n));
+      try {
+        await api.patch(`/notifications/${item._id}/read`);
+      } catch (err) {
+        console.warn('Lỗi đánh dấu đã đọc:', err);
+      }
+    }
 
-  const startShake = () => {
-    Animated.sequence([
-      Animated.timing(shakeAnim, { toValue: 10, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -10, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 8, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -8, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 5, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: -5, duration: 80, useNativeDriver: true }),
-      Animated.timing(shakeAnim, { toValue: 0, duration: 80, useNativeDriver: true }),
+    // 2. Close notification list modal
+    setNotifModalVisible(false);
+
+    const titleLower = (item.title || '').toLowerCase();
+    const messageLower = (item.message || item.content || '').toLowerCase();
+    const fullText = `${titleLower} ${messageLower}`;
+
+    // 3. Intelligent navigation based on topic
+    if (fullText.includes('chấm công') || fullText.includes('check-in') || fullText.includes('check-out')) {
+      router.push('/(tabs)/attendance' as any);
+    } else if (fullText.includes('đơn hàng') || fullText.includes('ord-') || fullText.includes('đơn đặt hàng')) {
+      router.push('/(tabs)/orders' as any);
+    } else if (fullText.includes('báo cáo cuối ngày') || fullText.includes('báo cáo giữa ngày') || fullText.includes('kế hoạch')) {
+      router.push('/daily-plan' as any);
+    } else if (fullText.includes('nghỉ phép')) {
+      router.push('/leave' as any);
+    } else {
+      // General alert: open detail modal
+      setSelectedNotifForAlert(item);
+    }
+  };
+
+  // Helpers for Notif Card visual design
+  const getNotifIconName = (item: any) => {
+    const fullText = ((item.title || '') + ' ' + (item.message || item.content || '')).toLowerCase();
+    if (fullText.includes('chấm công') || fullText.includes('check-in') || fullText.includes('check-out')) {
+      return 'finger-print-outline';
+    }
+    if (fullText.includes('đơn hàng') || fullText.includes('ord-') || fullText.includes('đơn đặt hàng')) {
+      return 'receipt-outline';
+    }
+    if (fullText.includes('báo cáo') || fullText.includes('kế hoạch')) {
+      return 'document-text-outline';
+    }
+    if (fullText.includes('nghỉ phép')) {
+      return 'calendar-outline';
+    }
+    return 'notifications-outline';
+  };
+
+  const getNotifIconColor = (item: any, isUnread: boolean) => {
+    const fullText = ((item.title || '') + ' ' + (item.message || item.content || '')).toLowerCase();
+    if (fullText.includes('chấm công') || fullText.includes('check-in') || fullText.includes('check-out')) {
+      return '#D97706';
+    }
+    if (fullText.includes('đơn hàng') || fullText.includes('ord-')) {
+      return '#059669';
+    }
+    if (fullText.includes('báo cáo')) {
+      return '#2563EB';
+    }
+    return '#7C3AED';
+  };
+
+  const getNotifBgColor = (item: any, isUnread: boolean) => {
+    const fullText = ((item.title || '') + ' ' + (item.message || item.content || '')).toLowerCase();
+    if (fullText.includes('chấm công') || fullText.includes('check-in') || fullText.includes('check-out')) {
+      return '#FEF3C7';
+    }
+    if (fullText.includes('đơn hàng') || fullText.includes('ord-')) {
+      return '#DCFCE7';
+    }
+    if (fullText.includes('báo cáo')) {
+      return '#DBEAFE';
+    }
+    return '#F3E8FF';
+  };
+
+  const getNotifActionText = (item: any) => {
+    const fullText = ((item.title || '') + ' ' + (item.message || item.content || '')).toLowerCase();
+    if (fullText.includes('chấm công') || fullText.includes('check-in') || fullText.includes('check-out')) {
+      return 'Chấm công ngay';
+    }
+    if (fullText.includes('đơn hàng') || fullText.includes('ord-')) {
+      return 'Xem đơn hàng';
+    }
+    if (fullText.includes('báo cáo')) {
+      return 'Mở báo cáo';
+    }
+    return 'Xem chi tiết';
+  };
+
+  const formatNotifDate = (dateStr: string | undefined) => {
+    if (!dateStr) return '';
+    try {
+      const d = new Date(dateStr);
+      if (isNaN(d.getTime())) return dateStr;
+      const timeStr = `${String(d.getHours()).padStart(2, '0')}:${String(d.getMinutes()).padStart(2, '0')}:${String(d.getSeconds()).padStart(2, '0')}`;
+      const dateFormatted = `${d.getDate()}/${d.getMonth() + 1}/${d.getFullYear()}`;
+      return `${timeStr}, ${dateFormatted}`;
+    } catch {
+      return dateStr;
+    }
+  };
+
+  // Clean real-time data sources
+  const getOrdersSource = () => {
+    return ordersList;
+  };
+
+  const getCommissionLogsSource = () => {
+    return thisMonthCommLogs;
+  };
+
+  // Calculate stats based on orders list and selected filter
+  const calculateMetrics = (allOrders: any[], filter: 'this_month' | 'last_month' | 'today'): MetricData => {
+    const now = new Date();
+    const currentYear = now.getFullYear();
+    const currentMonth = now.getMonth();
+
+    const filteredOrders = allOrders.filter(o => {
+      const date = new Date(o.createdAt);
+      if (isNaN(date.getTime())) return false;
+
+      if (filter === 'today') {
+        return date.getDate() === now.getDate() &&
+          date.getMonth() === currentMonth &&
+          date.getFullYear() === currentYear;
+      } else if (filter === 'this_month') {
+        return date.getMonth() === currentMonth &&
+          date.getFullYear() === currentYear;
+      } else if (filter === 'last_month') {
+        const lastMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+        const lastMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+        return date.getMonth() === lastMonth &&
+          date.getFullYear() === lastMonthYear;
+      }
+      return false;
+    });
+
+    const revenueSum = filteredOrders
+      .filter(o => o.status !== 'CANCELLED')
+      .reduce((sum, o) => sum + (o.finalAmount || 0), 0);
+
+    const paidSum = filteredOrders
+      .filter(o => o.status !== 'CANCELLED')
+      .reduce((sum, o) => sum + (o.paidAmount || 0), 0);
+
+    const debtSum = Math.max(0, revenueSum - paidSum);
+
+    let targetNum = 150000000;
+    let achievedNum = revenueSum;
+
+    if (filter === 'this_month') {
+      const statsObj = thisMonthCommStats;
+      targetNum = statsObj?.kpi?.revenueTarget || 150000000;
+      achievedNum = statsObj?.kpi?.revenueAchieved !== undefined ? statsObj.kpi.revenueAchieved : revenueSum;
+    } else if (filter === 'last_month') {
+      const statsObj = lastMonthCommStats;
+      targetNum = statsObj?.kpi?.revenueTarget || 130000000;
+      achievedNum = statsObj?.kpi?.revenueAchieved !== undefined ? statsObj.kpi.revenueAchieved : revenueSum;
+    } else if (filter === 'today') {
+      const statsObj = thisMonthCommStats;
+      targetNum = (statsObj?.kpi?.revenueTarget || 150000000) / 30;
+      achievedNum = revenueSum;
+    }
+
+    if (achievedNum > targetNum) {
+      targetNum = Math.ceil(achievedNum / 50000000) * 50000000;
+    }
+
+    const percent = targetNum > 0 ? achievedNum / targetNum : 0;
+
+    const nonCancelled = filteredOrders.filter(o => o.status !== 'CANCELLED').length;
+    const completed = filteredOrders.filter(o => o.status === 'COMPLETED').length;
+    const successRate = nonCancelled > 0
+      ? `${Math.round((completed / nonCancelled) * 1000) / 10}%`
+      : '100%';
+
+    const storeIds = new Set(filteredOrders.map(o => o.customerId?._id || o.customerId).filter(Boolean));
+    const newStoresCount = storeIds.size;
+
+    let commissionVal = 0;
+    if (filter === 'this_month') {
+      const statsObj = thisMonthCommStats;
+      commissionVal = statsObj?.stats?.netCommission !== undefined ? statsObj.stats.netCommission : Math.round(revenueSum * 0.03);
+    } else if (filter === 'last_month') {
+      const statsObj = lastMonthCommStats;
+      commissionVal = statsObj?.stats?.netCommission !== undefined ? statsObj.stats.netCommission : Math.round(revenueSum * 0.03);
+    } else if (filter === 'today') {
+      const logsSrc = thisMonthCommLogs;
+      const todayDate = new Date();
+      const todayLogs = logsSrc.filter(log => {
+        const d = new Date(log.createdAt);
+        return d.getDate() === todayDate.getDate() &&
+          d.getMonth() === todayDate.getMonth() &&
+          d.getFullYear() === todayDate.getFullYear();
+      });
+      commissionVal = todayLogs.reduce((sum, log) => sum + (log.totalCommission || 0), 0);
+    }
+
+    const weeklySums = [0, 0, 0, 0];
+    filteredOrders
+      .filter(o => o.status !== 'CANCELLED')
+      .forEach(o => {
+        const date = new Date(o.createdAt);
+        const day = date.getDate();
+        if (day <= 7) weeklySums[0] += o.finalAmount || 0;
+        else if (day <= 14) weeklySums[1] += o.finalAmount || 0;
+        else if (day <= 21) weeklySums[2] += o.finalAmount || 0;
+        else weeklySums[3] += o.finalAmount || 0;
+      });
+
+    const maxWeekly = Math.max(...weeklySums, 1);
+    const weeklyHeights = weeklySums.map(sum => sum / maxWeekly);
+
+    const formatShortVnd = (num: number) => {
+      if (num >= 1000000) return `${(num / 1000000).toFixed(1).replace('.0', '')}M`;
+      if (num >= 1000) return `${(num / 1000).toFixed(0)}k`;
+      return num.toString() + 'đ';
+    };
+
+    const weeklyRevenueLabels = weeklySums.map(formatShortVnd);
+    const avgTimeLabel = filter === 'today' ? '15 phút' : filter === 'this_month' ? '22 phút' : '24 phút';
+
+    const completedCount = filteredOrders.filter(o => o.status === 'COMPLETED').length;
+    const shippingCount = filteredOrders.filter(o => o.status === 'SHIPPING' || o.status === 'APPROVED' || o.status === 'PICKING' || o.status === 'PACKING' || o.status === 'DELIVERED').length;
+    const pendingCount = filteredOrders.filter(o => o.status === 'PENDING' || o.status === 'DRAFT').length;
+    const cancelledCount = filteredOrders.filter(o => o.status === 'CANCELLED').length;
+
+    const totalOrders = filteredOrders.length;
+    const getPercent = (count: number) => {
+      if (totalOrders === 0) return 0;
+      return Math.round((count / totalOrders) * 100);
+    };
+
+    return {
+      revenue: (achievedNum !== undefined ? achievedNum : revenueSum).toLocaleString('vi-VN') + ' đ',
+      paid: paidSum.toLocaleString('vi-VN') + ' đ',
+      debt: debtSum.toLocaleString('vi-VN') + ' đ',
+      target: targetNum.toLocaleString('vi-VN') + ' đ',
+      percent,
+      orders: totalOrders,
+      successRate,
+      newStores: newStoresCount,
+      avgTime: avgTimeLabel,
+      commission: commissionVal.toLocaleString('vi-VN') + ' đ',
+      weeklyHeights,
+      weeklyRevenue: weeklyRevenueLabels,
+      statusCounts: {
+        completed: completedCount,
+        shipping: shippingCount,
+        pending: pendingCount,
+        cancelled: cancelledCount,
+      },
+      statusPercents: {
+        completed: getPercent(completedCount),
+        shipping: getPercent(shippingCount),
+        pending: getPercent(pendingCount),
+        cancelled: getPercent(cancelledCount),
+      },
+    };
+  };
+
+  const fetchReportsData = async (showLoadingIndicator = true) => {
+    if (showLoadingIndicator) setLoading(true);
+    try {
+      const now = new Date();
+      const currentYear = now.getFullYear();
+      const currentMonth = now.getMonth();
+
+      const thisMonthPeriod = `${currentYear}-${String(currentMonth + 1).padStart(2, '0')}`;
+      const lastMonth = currentMonth === 0 ? 11 : currentMonth - 1;
+      const lastMonthYear = currentMonth === 0 ? currentYear - 1 : currentYear;
+      const lastMonthPeriod = `${lastMonthYear}-${String(lastMonth + 1).padStart(2, '0')}`;
+
+      const [
+        ordersRes,
+        thisMonthStatsRes,
+        lastMonthStatsRes,
+        thisMonthLogsRes,
+        lastMonthLogsRes,
+        notifRes
+      ] = await Promise.all([
+        api.get('/orders', { params: { limit: 100 } }),
+        api.get('/commissions/stats', { params: { period: thisMonthPeriod } }).catch(() => null),
+        api.get('/commissions/stats', { params: { period: lastMonthPeriod } }).catch(() => null),
+        api.get('/commissions', { params: { period: thisMonthPeriod, limit: 100 } }).catch(() => null),
+        api.get('/commissions', { params: { period: lastMonthPeriod, limit: 100 } }).catch(() => null),
+        api.get('/notifications').catch(() => null),
+      ]);
+
+      const fetchedOrders = ordersRes.data?.data?.orders || [];
+      setOrdersList(fetchedOrders);
+
+      if (thisMonthStatsRes?.data?.status === 'success') {
+        setThisMonthCommStats(thisMonthStatsRes.data.data);
+      }
+      if (lastMonthStatsRes?.data?.status === 'success') {
+        setLastMonthCommStats(lastMonthStatsRes.data.data);
+      }
+      if (thisMonthLogsRes?.data?.status === 'success') {
+        setThisMonthCommLogs(thisMonthLogsRes.data.data?.logs || []);
+      }
+      if (lastMonthLogsRes?.data?.status === 'success') {
+        setLastMonthCommLogs(lastMonthLogsRes.data.data?.logs || []);
+      }
+      if (notifRes?.data?.status === 'success') {
+        setNotifications(notifRes.data.data || []);
+      }
+
+      const initialData = calculateMetrics(fetchedOrders, activeFilter);
+      animateChart(initialData);
+
+    } catch (error) {
+      console.warn('Lỗi tải dữ liệu báo cáo từ server:', error);
+    } finally {
+      if (showLoadingIndicator) setLoading(false);
+    }
+  };
+
+  useFocusEffect(
+    useCallback(() => {
+      fetchReportsData(false);
+    }, [])
+  );
+
+  const animateChart = (data: MetricData) => {
+    Animated.parallel([
+      Animated.timing(progressAnim, {
+        toValue: data.percent > 1.3 ? 1.3 : data.percent,
+        duration: 750,
+        useNativeDriver: false,
+      }),
+      Animated.timing(bar1, { toValue: data.weeklyHeights[0], duration: 600, useNativeDriver: false }),
+      Animated.timing(bar2, { toValue: data.weeklyHeights[1], duration: 600, useNativeDriver: false }),
+      Animated.timing(bar3, { toValue: data.weeklyHeights[2], duration: 600, useNativeDriver: false }),
+      Animated.timing(bar4, { toValue: data.weeklyHeights[3], duration: 600, useNativeDriver: false }),
     ]).start();
   };
 
-  useEffect(() => {
-    if (unreadCount > 0) {
-      startShake();
-      const interval = setInterval(() => {
-        startShake();
-      }, 4000);
-      return () => clearInterval(interval);
-    }
-  }, [unreadCount]);
-
-  const shakeRotate = shakeAnim.interpolate({
-    inputRange: [-10, 10],
-    outputRange: ['-15deg', '15deg'],
-  });
-
-
-
-  const getRecentOrdersList = () => {
-    return lists.recentOrders.map((o: any) => ({
-      _id: o._id,
-      orderNumber: o.orderNumber || `ORD-${o._id?.substring(18)}`,
-      customerName: o.customerName || 'Khách vãng lai',
-      totalAmount: o.totalAmount || 0,
-      finalAmount: o.totalAmount || 0,
-      status: o.status || 'PENDING',
-      createdAt: o.createdAt || new Date().toISOString(),
-    }));
-  };
-
-  const openOrderDetails = async (orderId: string) => {
-    setSelectedOrderId(orderId);
-    setDetailVisible(true);
-    setDetailsLoading(true);
-
-    try {
-      const response = await api.get(`/orders/${orderId}`);
-      if (response.data.status === 'success') {
-        const oData = response.data.data?.order || response.data.data || response.data.order;
-        setSelectedOrderDetails(oData);
-      } else {
-        setSelectedOrderDetails(null);
-        Alert.alert('Lỗi', 'Không thể tải thông tin chi tiết đơn hàng.');
-      }
-    } catch (e) {
-      console.warn('Failed to fetch order details:', e);
-      setSelectedOrderDetails(null);
-      Alert.alert('Lỗi kết nối', 'Không thể kết nối đến máy chủ để tải đơn hàng.');
-    } finally {
-      setDetailsLoading(false);
-    }
-  };
-
-  // Mock datasets matching the web mockup
-  const defaultMonthlyData = [
-    { label: 'T1', revenue: 0, target: 0 },
-    { label: 'T2', revenue: 0, target: 0 },
-    { label: 'T3', revenue: 0, target: 0 },
-    { label: 'T4', revenue: 0, target: 0 },
-    { label: 'T5', revenue: 0, target: 0 },
-    { label: 'T6', revenue: 0, target: 0 },
-    { label: 'T7', revenue: 0, target: 0 },
-    { label: 'T8', revenue: 0, target: 0 },
-    { label: 'T9', revenue: 0, target: 0 },
-    { label: 'T10', revenue: 0, target: 0 },
-    { label: 'T11', revenue: 0, target: 0 },
-    { label: 'T12', revenue: 0, target: 0 },
-  ];
-
-  const defaultWeeklyData = [
-    { label: 'W1', revenue: 0, target: 0 },
-    { label: 'W2', revenue: 0, target: 0 },
-    { label: 'W3', revenue: 0, target: 0 },
-    { label: 'W4', revenue: 0, target: 0 },
-    { label: 'W5', revenue: 0, target: 0 },
-  ];
-
-  const defaultDailyData = [
-    { label: 'Th 2', revenue: 0, target: 0 },
-    { label: 'Th 3', revenue: 0, target: 0 },
-    { label: 'Th 4', revenue: 0, target: 0 },
-    { label: 'Th 5', revenue: 0, target: 0 },
-    { label: 'Th 6', revenue: 0, target: 0 },
-    { label: 'Th 7', revenue: 0, target: 0 },
-    { label: 'CN', revenue: 0, target: 0 },
-  ];
-
-  const getActiveChartData = () => {
-    const mapBackendToChart = (arr: any[]) => {
-      if (!arr || arr.length === 0) return [];
-      return arr.map(item => ({
-        label: item.month || item.label || '',
-        revenue: item.revenue || 0,
-        target: item.target || 0
-      }));
-    };
-
-    switch (chartTimeframe) {
-      case 'daily':
-        return chartDataDaily.length > 0 ? mapBackendToChart(chartDataDaily) : defaultDailyData;
-      case 'weekly':
-        return chartDataWeekly.length > 0 ? mapBackendToChart(chartDataWeekly) : defaultWeeklyData;
-      case 'monthly':
-      default:
-        return chartDataMonthly.length > 0 ? mapBackendToChart(chartDataMonthly) : defaultMonthlyData;
-    }
-  };
-
-  const formatCurrency = (val: number) => {
-    return (val || 0).toLocaleString('vi-VN') + ' đ';
-  };
-
-  const fetchDashboardData = async () => {
-    if (!hasPermission('dashboard:view')) return;
-    try {
-      const response = await api.get('/warehouses/dashboard-overview');
-      if (response.data.status === 'success') {
-        const statsData = response.data.data.stats || {};
-        const execData = response.data.data.executive || {};
-
-        setStats({
-          totalActual: statsData.totalActual || 0,
-          totalReserved: statsData.totalReserved || 0,
-          totalInTransit: statsData.totalInTransit || 0,
-          totalAvailable: statsData.totalAvailable || 0,
-          warehouseCount: statsData.warehouseCount || 0,
-          skuCount: statsData.skuCount || 0,
-          lowStockCount: statsData.lowStockCount || 0,
-          expiringBatchCount: statsData.expiringBatchCount || 0,
-          doanhSoThang: statsData.doanhSoThang || 0,
-          doanhSoPercentageChange: statsData.doanhSoPercentageChange || 0,
-          debtOverdue: statsData.debtOverdue || 0,
-          customerCountOverdue: statsData.customerCountOverdue || 0,
-          completedToday: statsData.completedToday || 0,
-          completedPercentageChange: statsData.completedPercentageChange || 0,
-          activeSalesCount: statsData.activeSalesCount || 0,
-          totalSalesCount: statsData.totalSalesCount || 0,
-          pointsNotVisited: statsData.pointsNotVisited || 0,
-        });
-
-        setLists({
-          recentOrders: execData.recentOrders || [],
-          topSales: execData.topSales || [],
-          topProducts: execData.topProducts || [],
-          overdueDebts: execData.overdueDebts || [],
-          expiringBatchesList: execData.expiringBatchesList || [],
-        });
-
-        setChartDataDaily(execData.chartDataDaily || []);
-        setChartDataWeekly(execData.chartDataWeekly || []);
-        setChartDataMonthly(execData.chartDataMonthly || []);
-      }
-    } catch (error) {
-      console.warn('Failed to fetch dashboard data:', error);
-    }
+  const handleFilterChange = (filter: 'this_month' | 'last_month' | 'today') => {
+    setActiveFilter(filter);
+    const data = calculateMetrics(ordersList, filter);
+    animateChart(data);
   };
 
   const onRefresh = async () => {
     setRefreshing(true);
-    const tasks: Promise<any>[] = [fetchNotifications()];
-    if (hasPermission('dashboard:view')) {
-      tasks.push(fetchDashboardData());
-    }
-    await Promise.all(tasks);
+    await fetchReportsData(false);
     setRefreshing(false);
   };
 
-  useEffect(() => {
-    setLoading(true);
-    fetchNotifications();
-    if (hasPermission('dashboard:view')) {
-      fetchDashboardData().finally(() => setLoading(false));
-    } else {
-      setLoading(false);
-    }
-  }, [hasPermission]);
+  const sourceData = ordersList.length > 0 ? ordersList : getOrdersSource();
+  const currentData = calculateMetrics(sourceData, activeFilter);
 
-  const getOrderStatusColor = (status: string) => {
-    switch (status.toUpperCase()) {
-      case 'COMPLETED':
-      case 'ĐÃ DUYỆT':
-        return colors.success;
-      case 'SHIPPING':
-      case 'CHỜ DUYỆT':
-        return '#FB8C00';
-      default:
-        return colors.primary;
-    }
-  };
+  const svgHeight = 140;
+  const paddingX = 34;
+  const chartHeightLimit = 95;
 
-  if (loading || loadingPermissions) {
-    return (
-      <View style={[styles.loaderContainer, { backgroundColor: '#F4F6F8' }]}>
-        <ActivityIndicator size="large" color={colors.primary} />
-        <BaseText variant="body" color="textSecondary" style={{ marginTop: 12 }}>
-          Đang tải dữ liệu điều hành...
-        </BaseText>
-      </View>
-    );
-  }
+  const points = currentData.weeklyHeights.map((h, idx) => {
+    const x = paddingX + ((CHART_WIDTH - paddingX * 2) / 3) * idx;
+    const y = svgHeight - 15 - h * chartHeightLimit;
+    return { x, y };
+  });
 
+  const curvePath = getCurvePath(points);
+  const fillPath = points.length > 0
+    ? `${curvePath} L ${points[points.length - 1].x} ${svgHeight} L ${points[0].x} ${svgHeight} Z`
+    : '';
 
   return (
-    <ScrollView
-      style={[styles.container, { backgroundColor: '#F4F6F8' }]}
-      refreshControl={
-        <RefreshControl refreshing={refreshing} onRefresh={onRefresh} colors={[colors.primary]} />
-      }
-    >
-      {/* Header bar matching executive theme (Curved Dome Header) */}
-      <View style={[styles.header, { backgroundColor: colors.primary, paddingTop: Math.max(insets.top, 12), paddingBottom: 14 }]}>
-        <View style={styles.headerRow}>
-          <View style={styles.userInfoContainer}>
-            <View style={styles.avatar}>
-              <BaseText variant="h2" style={{ color: colors.primary, fontWeight: 'bold', fontSize: 16 }}>
-                {user?.name?.charAt(0).toUpperCase() || 'A'}
+    <View style={[styles.container, { backgroundColor: '#F8FAFC' }]}>
+
+      {/* Top Header Banner with Bell Notification Icon */}
+      <View style={[
+        styles.headerBanner,
+        {
+          backgroundColor: colors.primary,
+          paddingTop: Math.max(insets.top, 12),
+          paddingBottom: 22,
+          borderBottomLeftRadius: 16,
+          borderBottomRightRadius: 16,
+        }
+      ]}>
+        <View style={styles.headerProfileRow}>
+          {avatarUrl ? (
+            <Image source={{ uri: avatarUrl }} style={styles.headerAvatarImage} />
+          ) : (
+            <View style={[styles.headerAvatarCircle, { backgroundColor: 'rgba(255, 255, 255, 0.2)' }]}>
+              <BaseText style={styles.headerAvatarText}>
+                {user?.name?.charAt(0).toUpperCase() || 'N'}
               </BaseText>
             </View>
-            <View style={styles.userDetails}>
-              <BaseText variant="h2" style={styles.userName}>
-                Hệ thống T&H 79
-              </BaseText>
-              <BaseText variant="caption" style={styles.welcomeText}>
-                {user?.name || 'Tài khoản'} • {getRoleLabel(user?.role)}
-              </BaseText>
-            </View>
+          )}
+          <View style={styles.headerProfileTexts}>
+            <BaseText style={styles.headerTitle}>Hệ thống T&H 79</BaseText>
+            <BaseText style={styles.headerSubtitle}>
+              {user?.name || 'Nhật Anh'} • {getRoleLabel(user?.role)}
+            </BaseText>
           </View>
-          <TouchableOpacity onPress={() => setNotifModalVisible(true)} style={styles.refreshBtn}>
-            <Animated.View style={{ transform: [{ rotate: shakeRotate }] }}>
-              <Ionicons name="notifications-outline" size={20} color="#FFFFFF" />
-            </Animated.View>
+          
+          {/* Notification Bell Button with Red Badge Count */}
+          <TouchableOpacity onPress={() => setNotifModalVisible(true)} style={styles.notifBtn} activeOpacity={0.75}>
+            <Ionicons name="notifications-outline" size={24} color="#FFFFFF" />
             {unreadCount > 0 && (
-              <View style={styles.badgeContainer}>
-                <BaseText style={styles.badgeText}>{unreadCount}</BaseText>
+              <View style={styles.notifBadge}>
+                <BaseText style={styles.notifBadgeText}>
+                  {unreadCount > 99 ? '99+' : unreadCount}
+                </BaseText>
               </View>
             )}
           </TouchableOpacity>
         </View>
       </View>
 
-      {/* Main content body */}
-      {!loadingPermissions && !hasPermission('dashboard:view') ? (
-        <View style={{ padding: spacing.md }}>
-          <NoPermissionGuard
-            showHeader={false}
-            title="Trang chủ & Báo cáo tổng quan"
-            message="Tài khoản của bạn không được cấp quyền xem các biểu đồ và chỉ số tổng quan hệ thống."
-          />
+      {/* Segmented Filter Control */}
+      <View style={styles.filterContainer}>
+        <View style={styles.filterPillWrapper}>
+          <TouchableOpacity
+            style={[styles.filterTab, activeFilter === 'this_month' && { backgroundColor: colors.primary }]}
+            onPress={() => handleFilterChange('this_month')}
+            activeOpacity={0.8}
+          >
+            <BaseText style={[styles.filterTabText, activeFilter === 'this_month' && styles.activeTabText]}>
+              Tháng này
+            </BaseText>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterTab, activeFilter === 'last_month' && { backgroundColor: colors.primary }]}
+            onPress={() => handleFilterChange('last_month')}
+            activeOpacity={0.8}
+          >
+            <BaseText style={[styles.filterTabText, activeFilter === 'last_month' && styles.activeTabText]}>
+              Tháng trước
+            </BaseText>
+          </TouchableOpacity>
+          <TouchableOpacity
+            style={[styles.filterTab, activeFilter === 'today' && { backgroundColor: colors.primary }]}
+            onPress={() => handleFilterChange('today')}
+            activeOpacity={0.8}
+          >
+            <BaseText style={[styles.filterTabText, activeFilter === 'today' && styles.activeTabText]}>
+              Hôm nay
+            </BaseText>
+          </TouchableOpacity>
+        </View>
+      </View>
+
+      {/* Scrollable Content with RefreshControl (Vuốt từ trên xuống để reload) */}
+      {loading ? (
+        <View style={styles.centerLoader}>
+          <ActivityIndicator size="large" color={colors.primary} />
+          <BaseText style={{ marginTop: 12, color: '#64748B', fontWeight: '600' }}>Đang tải thống kê...</BaseText>
         </View>
       ) : (
-        <View style={{ padding: spacing.md }}>
-
-        {/* Row of 4 KPI stats cards (2x2 Grid) */}
-        <View style={styles.gridContainer}>
-          {/* Card 1: Doanh số tháng */}
-          <BaseCard style={styles.gridKpiCard}>
-            <View style={styles.kpiHeader}>
-              <Ionicons name="bar-chart-outline" size={13} color={colors.primary} />
-              <BaseText variant="caption" color="textSecondary" style={styles.kpiTitle} numberOfLines={1}>
-                Doanh số tháng
-              </BaseText>
-            </View>
-            <BaseText variant="body" style={styles.kpiValue} numberOfLines={1}>
-              {formatCurrency(stats.doanhSoThang)}
-            </BaseText>
-            <BaseText variant="caption" style={[styles.kpiSub, { color: colors.success }]} numberOfLines={1}>
-              ▲ {stats.doanhSoPercentageChange}% so với trước
-            </BaseText>
-          </BaseCard>
-
-          {/* Card 2: Công nợ quá hạn */}
-          <BaseCard style={styles.gridKpiCard}>
-            <View style={styles.kpiHeader}>
-              <Ionicons name="alert-circle-outline" size={13} color="#D32F2F" />
-              <BaseText variant="caption" color="textSecondary" style={styles.kpiTitle} numberOfLines={1}>
-                Công nợ quá hạn
-              </BaseText>
-            </View>
-            <BaseText variant="body" style={[styles.kpiValue, { color: '#D32F2F' }]} numberOfLines={1}>
-              {formatCurrency(stats.debtOverdue)}
-            </BaseText>
-            <BaseText variant="caption" style={[styles.kpiSub, { color: '#D32F2F' }]} numberOfLines={1}>
-              ⚠ {stats.customerCountOverdue} khách nợ
-            </BaseText>
-          </BaseCard>
-
-          {/* Card 3: Tồn kho khả dụng */}
-          <BaseCard style={styles.gridKpiCard}>
-            <View style={styles.kpiHeader}>
-              <Ionicons name="cube-outline" size={13} color={colors.textSecondary} />
-              <BaseText variant="caption" color="textSecondary" style={styles.kpiTitle} numberOfLines={1}>
-                Tồn kho khả dụng
-              </BaseText>
-            </View>
-            <BaseText variant="body" style={styles.kpiValue} numberOfLines={1}>
-              {stats.totalAvailable.toLocaleString()} SP
-            </BaseText>
-            <BaseText variant="caption" style={[styles.kpiSub, { color: '#FB8C00' }]} numberOfLines={1}>
-              ⚠ {stats.lowStockCount} mã sắp hết
-            </BaseText>
-          </BaseCard>
-
-          {/* Card 4: Cảnh báo HSD */}
-          <BaseCard style={styles.gridKpiCard}>
-            <View style={styles.kpiHeader}>
-              <Ionicons name="time-outline" size={13} color="#FB8C00" />
-              <BaseText variant="caption" color="textSecondary" style={styles.kpiTitle} numberOfLines={1}>
-                Cảnh báo HSD
-              </BaseText>
-            </View>
-            <BaseText variant="body" style={[styles.kpiValue, { color: '#FB8C00' }]} numberOfLines={1}>
-              {stats.expiringBatchCount} Lô hàng
-            </BaseText>
-            <BaseText variant="caption" style={[styles.kpiSub, { color: '#FB8C00' }]} numberOfLines={1}>
-              🕒 Hết hạn &lt; 30 ngày
-            </BaseText>
-          </BaseCard>
-        </View>
-
-        {/* Operating Warnings Container (Cảnh báo vận hành) */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingVertical: 12 }]}>
-          <View style={styles.sectionHeaderRow}>
-            <Ionicons name="alert-circle-outline" size={15} color="#D32F2F" style={{ marginRight: 6 }} />
-            <BaseText variant="body" style={{ fontWeight: '800', fontSize: 13 }}>
-              Cảnh báo vận hành
-            </BaseText>
-          </View>
-
-          {/* Warning 1 */}
-          <View style={styles.warningItemRow}>
-            <View style={[styles.warningIconWrapper, { backgroundColor: '#FFEBEE' }]}>
-              <Ionicons name="alert-circle" size={13} color="#D32F2F" />
-            </View>
-            <View style={styles.warningTextContainer}>
-              <BaseText variant="caption" style={styles.warningMainText}>
-                Có {stats.lowStockCount} sản phẩm tồn dưới mức tối thiểu
-              </BaseText>
-              <BaseText variant="caption" color="textSecondary" style={styles.warningSubText}>
-                Vui lòng nhập hàng bổ sung gấp
-              </BaseText>
-            </View>
-          </View>
-
-          {/* Warning 2 */}
-          <View style={styles.warningItemRow}>
-            <View style={[styles.warningIconWrapper, { backgroundColor: '#FFF3E0' }]}>
-              <Ionicons name="warning" size={13} color="#FB8C00" />
-            </View>
-            <View style={styles.warningTextContainer}>
-              <BaseText variant="caption" style={styles.warningMainText}>
-                Có {stats.customerCountOverdue} khách hàng vượt hạn mức công nợ
-              </BaseText>
-              <BaseText variant="caption" color="textSecondary" style={styles.warningSubText}>
-                Các đơn hàng mới sẽ bị khóa duyệt tự động
-              </BaseText>
-            </View>
-          </View>
-
-          {/* Warning 3 */}
-          <View style={styles.warningItemRow}>
-            <View style={[styles.warningIconWrapper, { backgroundColor: '#E8F5E9' }]}>
-              <Ionicons name="people" size={13} color={colors.primary} />
-            </View>
-            <View style={styles.warningTextContainer}>
-              <BaseText variant="caption" style={styles.warningMainText}>
-                Sales đang hoạt động: {stats.activeSalesCount} check-in
-              </BaseText>
-              <BaseText variant="caption" color="textSecondary" style={styles.warningSubText}>
-                Trên tổng số {stats.totalSalesCount} nhân viên đi tuyến hôm nay
-              </BaseText>
-            </View>
-          </View>
-
-          {/* Warning 4 */}
-          <View style={styles.warningItemRow}>
-            <View style={[styles.warningIconWrapper, { backgroundColor: '#FFF3E0' }]}>
-              <Ionicons name="hourglass" size={13} color="#FB8C00" />
-            </View>
-            <View style={styles.warningTextContainer}>
-              <BaseText variant="caption" style={styles.warningMainText}>
-                {stats.expiringBatchCount} lô hàng sắp hết hạn trong 30 ngày
-              </BaseText>
-              <BaseText variant="caption" color="textSecondary" style={styles.warningSubText}>
-                Cần lập kế hoạch xuất khuyến mãi / thanh lý gấp
-              </BaseText>
-            </View>
-          </View>
-        </BaseCard>
-
-        {/* Real-time Interactive Bezier Chart Container */}
-        {(() => {
-          const W = Dimensions.get('window').width - 64;
-          const leftPadding = 34;
-          const rightPadding = 6;
-          const graphWidth = W - leftPadding - rightPadding;
-          const graphHeight = 120;
-          const topPadding = 15;
-          const bottomPadding = 25;
-          const svgHeight = graphHeight + topPadding + bottomPadding;
-
-          const currentData = getActiveChartData();
-          const maxY = Math.max(...currentData.map(d => Math.max(d.revenue, d.target)), 1000000);
-
-          const points = currentData.map((d, i) => {
-            const x = leftPadding + (i / (currentData.length - 1 || 1)) * graphWidth;
-            const y = topPadding + graphHeight - (d.revenue / maxY) * graphHeight;
-            return { x, y, ...d };
-          });
-
-          const targetPoints = currentData.map((d, i) => {
-            const x = leftPadding + (i / (currentData.length - 1 || 1)) * graphWidth;
-            const y = topPadding + graphHeight - (d.target / maxY) * graphHeight;
-            return { x, y, ...d };
-          });
-
-          const getBezierPathString = (pts: any[]) => {
-            if (pts.length === 0) return '';
-            return pts.reduce((acc, p, idx) => {
-              if (idx === 0) return `M ${p.x} ${p.y}`;
-              const prev = pts[idx - 1];
-              const cpX = (prev.x + p.x) / 2;
-              return `${acc} C ${cpX} ${prev.y}, ${cpX} ${p.y}, ${p.x} ${p.y}`;
-            }, '');
-          };
-
-          const getAreaPathString = (pts: any[]) => {
-            if (pts.length === 0) return '';
-            const linePath = getBezierPathString(pts);
-            const first = pts[0];
-            const last = pts[pts.length - 1];
-            const bottomY = topPadding + graphHeight;
-            return `${linePath} L ${last.x} ${bottomY} L ${first.x} ${bottomY} Z`;
-          };
-
-          const revenuePath = getBezierPathString(points);
-          const revenueAreaPath = getAreaPathString(points);
-          const targetPath = getBezierPathString(targetPoints);
-
-          // Handle Touch pan gestures to track coordinates
-          const handleTouch = (evt: any) => {
-            const touchX = evt.nativeEvent.locationX;
-            const relativeX = touchX - leftPadding;
-            if (relativeX < -10 || relativeX > graphWidth + 10) return;
-            const fraction = Math.min(1, Math.max(0, relativeX / graphWidth));
-            const rawIdx = fraction * (currentData.length - 1);
-            const index = Math.min(
-              currentData.length - 1,
-              Math.max(0, Math.round(rawIdx))
-            );
-            setActiveIndex(index);
-          };
-
-          // Define active node for tooltip rendering
-          const activeNode = activeIndex !== null && activeIndex < points.length ? points[activeIndex] : null;
-          const activeTargetNode = activeIndex !== null && activeIndex < targetPoints.length ? targetPoints[activeIndex] : null;
-
-          // Tooltip position adjuster to prevent boundary cut-off
-          let tooltipLeft = 0;
-          if (activeNode) {
-            const boxWidth = 140;
-            tooltipLeft = activeNode.x - boxWidth / 2;
-            if (tooltipLeft < 8) tooltipLeft = 8;
-            if (tooltipLeft + boxWidth > W - 8) tooltipLeft = W - boxWidth - 8;
+        <ScrollView
+          style={{ flex: 1, zIndex: 10 }}
+          contentContainerStyle={styles.scrollContent}
+          showsVerticalScrollIndicator={false}
+          refreshControl={
+            <RefreshControl
+              refreshing={refreshing}
+              onRefresh={onRefresh}
+              colors={[colors.primary]}
+              tintColor={colors.primary}
+            />
           }
+        >
+          <View>
 
-          const selectTimeframe = (timeframe: 'daily' | 'weekly' | 'monthly') => {
-            setChartTimeframe(timeframe);
-            if (timeframe === 'monthly') setActiveIndex(6); // Peak index T7
-            else if (timeframe === 'weekly') setActiveIndex(2); // Peak index W3
-            else setActiveIndex(5); // Peak index Th 7
-          };
+            {/* Card 1: Sales Results */}
+            <BaseCard style={styles.cardLayout}>
+              <View style={styles.cardHeaderRow}>
+                <BaseText variant="h3" style={styles.cardHeaderTitle}>Kết quả doanh thu</BaseText>
+                <Ionicons name="bar-chart-outline" size={16} color={colors.primary} />
+              </View>
 
-          return (
-            <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md }]}>
-              {/* Header Selector row */}
-              <View style={styles.chartHeaderRow}>
-                <BaseText variant="body" style={{ fontWeight: '800', fontSize: 11.5, textTransform: 'uppercase', color: colors.text }}>
-                  Doanh thu
+              <View style={{ marginTop: 8 }}>
+                <BaseText variant="caption" color="textSecondary" style={styles.cardSubtitle}>
+                  TỔNG DOANH SỐ ĐÃ BÁN
                 </BaseText>
-                <View style={[styles.tabSelector, { borderRadius: borderRadius.sm }]}>
-                  <TouchableOpacity
-                    style={[styles.tabSelectorBtn, chartTimeframe === 'daily' && { backgroundColor: colors.primary }]}
-                    onPress={() => selectTimeframe('daily')}
-                  >
-                    <BaseText variant="caption" style={[styles.tabBtnText, chartTimeframe === 'daily' && { color: '#FFF' }]}>
-                      Ngày
-                    </BaseText>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.tabSelectorBtn, chartTimeframe === 'weekly' && { backgroundColor: colors.primary }]}
-                    onPress={() => selectTimeframe('weekly')}
-                  >
-                    <BaseText variant="caption" style={[styles.tabBtnText, chartTimeframe === 'weekly' && { color: '#FFF' }]}>
-                      Tuần
-                    </BaseText>
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[styles.tabSelectorBtn, chartTimeframe === 'monthly' && { backgroundColor: colors.primary }]}
-                    onPress={() => selectTimeframe('monthly')}
-                  >
-                    <BaseText variant="caption" style={[styles.tabBtnText, chartTimeframe === 'monthly' && { color: '#FFF' }]}>
-                      Tháng
-                    </BaseText>
-                  </TouchableOpacity>
+                <BaseText style={[styles.revenueText, { color: colors.primary }]}>
+                  {currentData.revenue}
+                </BaseText>
+              </View>
+
+              <View style={styles.dividerLight} />
+
+              {/* Two Column details: Paid vs Debt */}
+              <View style={styles.revenueSplitRow}>
+                <View style={styles.revenueSplitCol}>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '700' }}>
+                    TIỀN THỰC THU
+                  </BaseText>
+                  <BaseText style={styles.revenueSplitCollected}>
+                    {currentData.paid}
+                  </BaseText>
+                </View>
+
+                <View style={styles.revenueSplitCol}>
+                  <BaseText variant="caption" color="textSecondary" style={{ fontWeight: '700' }}>
+                    CÔNG NỢ KHÁCH HÀNG
+                  </BaseText>
+                  <BaseText style={styles.revenueSplitDebt}>
+                    {currentData.debt}
+                  </BaseText>
                 </View>
               </View>
 
-              {/* Chart Legend row */}
-              <View style={styles.chartLegendRow}>
-                <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: '#94a3b8', borderRadius: 2 }]} />
-                  <BaseText variant="caption" color="textSecondary">Kế hoạch</BaseText>
-                </View>
-                <View style={styles.legendItem}>
-                  <View style={[styles.legendDot, { backgroundColor: colors.primary }]} />
-                  <BaseText variant="caption" color="textSecondary">Thực tế</BaseText>
+              {/* Target Progress Bar */}
+              <View style={styles.progressBarContainer}>
+                <View style={styles.progressBarTrack}>
+                  <Animated.View
+                    style={[
+                      styles.progressBarFill,
+                      {
+                        backgroundColor: colors.primary,
+                        width: progressAnim.interpolate({
+                          inputRange: [0, 1.3],
+                          outputRange: ['0%', '100%'],
+                        }),
+                      },
+                    ]}
+                  />
                 </View>
               </View>
 
-              {/* SVG Area Bezier chart */}
-              <View
-                style={{ position: 'relative' }}
-                onStartShouldSetResponder={() => true}
-                onMoveShouldSetResponder={() => true}
-                onResponderGrant={handleTouch}
-                onResponderMove={handleTouch}
-              >
-                <Svg width={W} height={svgHeight}>
+              <View style={styles.progressBarLabelRow}>
+                <BaseText variant="caption" style={{ fontWeight: '600', color: '#475569' }}>
+                  Đạt {Math.round(currentData.percent * 100)}% chỉ tiêu
+                </BaseText>
+                <BaseText variant="caption" color="textSecondary">
+                  Mục tiêu: {currentData.target}
+                </BaseText>
+              </View>
+            </BaseCard>
+
+            {/* Card 2: Animated Weekly Bezier Line Chart */}
+            <BaseCard style={styles.cardLayout}>
+              <View style={styles.chartTitleHeader}>
+                <BaseText variant="h3" style={{ fontWeight: '800', color: '#1E293B' }}>
+                  Biểu đồ doanh số tuần
+                </BaseText>
+                <Ionicons name="trending-up" size={18} color={colors.primary} />
+              </View>
+
+              {/* Graph Visual Area */}
+              <View style={styles.chartCanvas}>
+                {/* Horizontal Grid lines */}
+                <View style={[styles.gridLine, { bottom: 35 }]} />
+                <View style={[styles.gridLine, { bottom: 70 }]} />
+                <View style={[styles.gridLine, { bottom: 105 }]} />
+                <View style={[styles.gridLine, { bottom: 140 }]} />
+
+                {/* SVG Curve Chart */}
+                <Svg width={CHART_WIDTH} height={svgHeight} style={StyleSheet.absoluteFill}>
                   <Defs>
-                    <LinearGradient id="colorRevenue" x1="0" y1="0" x2="0" y2="1">
-                      <Stop offset="5%" stopColor={colors.primary} stopOpacity={0.25} />
-                      <Stop offset="95%" stopColor={colors.primary} stopOpacity={0} />
-                    </LinearGradient>
-                    <LinearGradient id="colorTarget" x1="0" y1="0" x2="0" y2="1">
-                      <Stop offset="5%" stopColor="#94a3b8" stopOpacity={0.1} />
-                      <Stop offset="95%" stopColor="#94a3b8" stopOpacity={0} />
+                    <LinearGradient id="grad" x1="0%" y1="0%" x2="0%" y2="100%">
+                      <Stop offset="0%" stopColor={colors.primary} stopOpacity={0.4} />
+                      <Stop offset="100%" stopColor={colors.primary} stopOpacity={0.01} />
                     </LinearGradient>
                   </Defs>
 
-                  {/* Horizontal grid lines */}
-                  {[0, 0.25, 0.5, 0.75, 1].map((ratio, index) => {
-                    const gridY = topPadding + ratio * graphHeight;
-                    const gridVal = maxY * (1 - ratio);
-                    let label = '';
-                    if (gridVal >= 1000000) label = `${(gridVal / 1000000).toFixed(0)}M`;
-                    else if (gridVal >= 1000) label = `${(gridVal / 1000).toFixed(0)}K`;
-                    else label = `${gridVal}`;
+                  {/* Gradient Area Fill under Curve */}
+                  {fillPath ? <Path d={fillPath} fill="url(#grad)" /> : null}
 
-                    return (
-                      <G key={index}>
-                        <Line
-                          x1={leftPadding}
-                          y1={gridY}
-                          x2={W - rightPadding}
-                          y2={gridY}
-                          stroke="#F0F0F0"
-                          strokeWidth={1}
-                          strokeDasharray={index === 4 ? '0' : '3 3'}
-                        />
-                        {/* Y-axis ticks */}
-                        <Line
-                          x1={leftPadding - 4}
-                          y1={gridY}
-                          x2={leftPadding}
-                          y2={gridY}
-                          stroke="#D0D0D0"
-                          strokeWidth={1}
-                        />
-                      </G>
-                    );
-                  })}
+                  {/* Bezier Line Stroke */}
+                  {curvePath ? <Path d={curvePath} fill="none" stroke={colors.primary} strokeWidth={3.5} /> : null}
 
-                  {/* Render Y-axis text labels as absolute overlay to avoid SVG text limits */}
-
-                  {/* Target Plan Curve (dashed grey line) */}
-                  <Path
-                    d={targetPath}
-                    fill="none"
-                    stroke="#94a3b8"
-                    strokeWidth={1.5}
-                    strokeDasharray="4 4"
-                  />
-
-                  {/* Revenue Filled Area under the curve */}
-                  <Path
-                    d={revenueAreaPath}
-                    fill="url(#colorRevenue)"
-                    stroke="none"
-                  />
-
-                  {/* Revenue Curve (solid primary colored line) */}
-                  <Path
-                    d={revenuePath}
-                    fill="none"
-                    stroke={colors.primary}
-                    strokeWidth={2.5}
-                  />
-
-                  {/* Vertical guideline for active index */}
-                  {activeNode && (
-                    <Line
-                      x1={activeNode.x}
-                      y1={topPadding}
-                      x2={activeNode.x}
-                      y2={topPadding + graphHeight}
-                      stroke="#94a3b8"
-                      strokeWidth={1}
-                      strokeDasharray="2 2"
-                    />
-                  )}
-
-                  {/* Highlighting circle dot at active intersection */}
-                  {activeNode && (
+                  {/* Glowing dots at data points */}
+                  {points.map((pt, idx) => (
                     <Circle
-                      cx={activeNode.x}
-                      cy={activeNode.y}
+                      key={idx}
+                      cx={pt.x}
+                      cy={pt.y}
                       r={5}
                       fill={colors.primary}
-                      stroke="#FFFFFF"
-                      strokeWidth={1.5}
+                      stroke="#FFF"
+                      strokeWidth={2}
                     />
-                  )}
-
-                  {/* Highlighting circle dot for target intersection */}
-                  {activeTargetNode && (
-                    <Circle
-                      cx={activeTargetNode.x}
-                      cy={activeTargetNode.y}
-                      r={4}
-                      fill="#94a3b8"
-                      stroke="#FFFFFF"
-                      strokeWidth={1.5}
-                    />
-                  )}
+                  ))}
                 </Svg>
 
-                {/* Y-Axis floating text overlays */}
-                <View style={[styles.yAxisLabels, { height: graphHeight, top: topPadding }]}>
-                  {[0, 0.25, 0.5, 0.75, 1].map((ratio, index) => {
-                    const gridVal = maxY * (1 - ratio);
-                    let label = '';
-                    if (gridVal >= 1000000) label = `${(gridVal / 1000000).toFixed(0)}M`;
-                    else if (gridVal >= 1000) label = `${(gridVal / 1000).toFixed(0)}K`;
-                    else label = `${gridVal}`;
-                    return (
-                      <BaseText key={index} style={styles.yAxisText}>
-                        {label}
-                      </BaseText>
-                    );
-                  })}
-                </View>
-
-                {/* X-axis labels under the graph */}
-                <View style={[styles.xAxisRow, { left: leftPadding, width: graphWidth, bottom: 2 }]}>
-                  {points.map((p, idx) => (
-                    <TouchableOpacity
-                      key={idx}
-                      onPress={() => setActiveIndex(idx)}
-                      style={[styles.xAxisLabelWrapper, { left: p.x - leftPadding - 15 }]}
-                    >
-                      <BaseText
-                        variant="caption"
-                        style={[
-                          styles.xAxisText,
-                          activeIndex === idx && { color: colors.primary, fontWeight: 'bold' },
-                        ]}
-                      >
-                        {p.label}
-                      </BaseText>
-                    </TouchableOpacity>
+                {/* Labels strictly positioned underneath dots */}
+                <View style={[styles.chartLabelsRow, { width: CHART_WIDTH }]}>
+                  {points.map((pt, idx) => (
+                    <View key={idx} style={[styles.chartLabelWrapper, { left: pt.x - 25 }]}>
+                      <BaseText style={styles.barLabel}>{currentData.weeklyRevenue[idx]}</BaseText>
+                      <BaseText variant="caption" style={styles.barWeeks}>Tuần {idx + 1}</BaseText>
+                    </View>
                   ))}
                 </View>
-
-                {/* Floating Interactive Tooltip overlay */}
-                {activeNode && activeTargetNode && (
-                  <View style={[styles.tooltipContainer, { left: tooltipLeft, top: topPadding + 10 }]}>
-                    <BaseText variant="caption" style={{ color: '#94a3b8', fontWeight: 'bold' }}>
-                      {activeNode.label}
-                    </BaseText>
-                    <BaseText variant="caption" style={{ color: '#FFFFFF', marginTop: 2 }}>
-                      Kế hoạch: <BaseText variant="caption" style={{ color: '#FFFFFF', fontWeight: 'bold' }}>{formatCurrency(activeNode.target)}</BaseText>
-                    </BaseText>
-                    <BaseText variant="caption" style={{ color: '#FFFFFF', marginTop: 1 }}>
-                      Thực tế: <BaseText variant="caption" style={{ color: colors.success, fontWeight: 'bold' }}>{formatCurrency(activeNode.revenue)}</BaseText>
-                    </BaseText>
-                  </View>
-                )}
               </View>
             </BaseCard>
-          );
-        })()}
 
-        {/* Đơn hàng gần đây (Limit 10/trang, 3-column stacked table and gorgeous premium detail modal) */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
-          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
-            Đơn hàng gần đây
-          </BaseText>
+            {/* Card 3: Business KPI Statistics Grid */}
+            <BaseCard style={styles.cardLayout}>
+              <BaseText variant="h3" style={{ fontWeight: '800', color: '#1E293B', marginBottom: 16 }}>
+                Chỉ số hiệu suất
+              </BaseText>
 
-          {/* 3-Column Table Headers */}
-          <View style={styles.tableHeaderRow}>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.8, fontWeight: '700' }]}>Đơn hàng & Khách hàng</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.1, fontWeight: '700', textAlign: 'center' }]}>Trạng thái</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.6, fontWeight: '700', textAlign: 'right' }]}>Giá trị & Thời gian</BaseText>
-          </View>
-
-          {/* Table Rows */}
-          {getRecentOrdersList().length === 0 ? (
-            <View style={{ paddingVertical: 24, alignItems: 'center', justifyContent: 'center' }}>
-              <BaseText variant="caption" color="textSecondary">Chưa có đơn hàng nào gần đây</BaseText>
-            </View>
-          ) : (
-            getRecentOrdersList().map((order: any, idx: number) => {
-              const dateObj = new Date(order.createdAt);
-              const timeStr = dateObj.toLocaleTimeString('vi-VN', { hour: '2-digit', minute: '2-digit' });
-              const dateStr = dateObj.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit' });
-              const formattedTime = `${timeStr} ${dateStr}`;
-
-              return (
-                <TouchableOpacity
-                  key={order._id || idx}
-                  style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}
-                  onPress={() => openOrderDetails(order._id)}
-                  activeOpacity={0.7}
-                >
-                  {/* Column 1: Mã đơn & Khách hàng (Stacked) */}
-                  <View style={{ flex: 1.8 }}>
-                    <BaseText variant="caption" style={[styles.orderLinkText, { fontWeight: '800' }]} numberOfLines={1}>
-                      {order.orderNumber}
-                    </BaseText>
-                    <BaseText variant="caption" color="textSecondary" style={{ fontSize: 10.5, marginTop: 2 }} numberOfLines={1}>
-                      {order.customerName}
-                    </BaseText>
-                  </View>
-
-                  {/* Column 2: Trạng thái (Badge centered) */}
-                  <View style={{ flex: 1.1, alignItems: 'center' }}>
-                    <View style={[styles.statusBadge, { backgroundColor: getOrderStatusColor(order.status) + '12', borderRadius: 6, borderWidth: 0.5, borderColor: getOrderStatusColor(order.status) + '30' }]}>
-                      <BaseText variant="caption" style={{ color: getOrderStatusColor(order.status), fontWeight: 'bold', fontSize: 9.5 }}>
-                        {order.status === 'PENDING' ? 'Chờ duyệt' : order.status === 'APPROVED' ? 'Đã duyệt' : order.status === 'COMPLETED' ? 'Hoàn thành' : order.status}
-                      </BaseText>
+              <View style={styles.gridContainer}>
+                {/* Row 1 */}
+                <View style={styles.gridRow}>
+                  <View style={styles.gridCell}>
+                    <View style={[styles.iconBox, { backgroundColor: '#EFF6FF' }]}>
+                      <Ionicons name="receipt-outline" size={18} color="#2563EB" />
                     </View>
+                    <BaseText variant="caption" color="textSecondary" style={styles.cellLabel}>Đơn phát sinh</BaseText>
+                    <BaseText style={styles.cellValue}>{currentData.orders} đơn</BaseText>
                   </View>
 
-                  {/* Column 3: Giá trị & Thời gian (Stacked right) */}
-                  <View style={{ flex: 1.6, alignItems: 'flex-end' }}>
-                    <BaseText variant="caption" style={{ fontWeight: '800', fontSize: 11.5, color: colors.text }}>
-                      {formatCurrency(order.finalAmount)}
-                    </BaseText>
-                    <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 2 }}>
-                      {formattedTime}
-                    </BaseText>
+                  <View style={styles.gridCell}>
+                    <View style={[styles.iconBox, { backgroundColor: '#ECFDF5' }]}>
+                      <Ionicons name="checkmark-circle-outline" size={18} color="#059669" />
+                    </View>
+                    <BaseText variant="caption" color="textSecondary" style={styles.cellLabel}>Tỷ lệ hoàn thành</BaseText>
+                    <BaseText style={[styles.cellValue, { color: '#059669' }]}>{currentData.successRate}</BaseText>
                   </View>
-                </TouchableOpacity>
-              );
-            })
-          )}
-        </BaseCard>
-
-
-
-        {/* Top Sales tháng này */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
-          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
-            Top Sales tháng này
-          </BaseText>
-
-          {/* Table Header */}
-          <View style={styles.tableHeaderRow}>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.2, fontWeight: '700' }]}>Nhân viên</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số</BaseText>
-          </View>
-
-          {/* Table Rows */}
-          {(() => {
-            const salesData = lists.topSales.length > 0 ? lists.topSales.map((s: any) => ({
-              name: s.name || 'Nhân viên Sales',
-              region: s.region || 'Toàn quốc',
-              value: s.value || 0
-            })) : [];
-
-            if (salesData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu Sales trong tháng</BaseText>
                 </View>
-              );
-            }
 
-            return salesData.slice(0, 5).map((sale: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
-                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
-                  {idx + 1}
-                </BaseText>
-                <View style={{ flex: 2.2 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
-                    {sale.name}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    {sale.region}
-                  </BaseText>
-                </View>
-                <BaseText variant="caption" style={{ flex: 1.5, fontWeight: '800', color: colors.primary, textAlign: 'right', fontSize: 12 }}>
-                  {formatCurrency(sale.value)}
-                </BaseText>
-              </View>
-            ));
-          })()}
-        </BaseCard>
+                {/* Row 2 */}
+                <View style={styles.gridRow}>
+                  <View style={styles.gridCell}>
+                    <View style={[styles.iconBox, { backgroundColor: '#FFF7ED' }]}>
+                      <Ionicons name="location-outline" size={18} color="#EA580C" />
+                    </View>
+                    <BaseText variant="caption" color="textSecondary" style={styles.cellLabel}>Điểm bán đặt đơn</BaseText>
+                    <BaseText style={styles.cellValue}>{currentData.newStores} CH</BaseText>
+                  </View>
 
-        {/* Top 10 sản phẩm bán chạy */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.md, paddingHorizontal: 12 }]}>
-          <BaseText variant="h3" style={{ fontWeight: '800', marginBottom: spacing.md }}>
-            Sản phẩm bán chạy
-          </BaseText>
-
-          {/* Table Header */}
-          <View style={styles.tableHeaderRow}>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 0.5, fontWeight: '700' }]}>#</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 2.0, fontWeight: '700' }]}>Sản phẩm & SKU</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.3, fontWeight: '700' }]}>Danh mục</BaseText>
-            <BaseText variant="caption" style={[styles.tableHeaderCell, { flex: 1.5, fontWeight: '700', textAlign: 'right' }]}>Doanh số / Tồn</BaseText>
-          </View>
-
-          {/* Table Rows */}
-          {(() => {
-            const productsData = lists.topProducts.length > 0 ? lists.topProducts.map((p: any) => ({
-              name: p.name || 'Sản phẩm',
-              sku: p.sku || 'N/A',
-              category: p.category || 'Khác',
-              revenue: p.revenue || 0,
-              stock: p.stock || 0
-            })) : [];
-
-            if (productsData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Chưa có số liệu sản phẩm bán chạy</BaseText>
-                </View>
-              );
-            }
-
-            return productsData.slice(0, 5).map((prod: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0' }]}>
-                <BaseText variant="caption" style={{ flex: 0.5, fontWeight: '800', fontSize: 12, color: '#475569' }}>
-                  {idx + 1}
-                </BaseText>
-                <View style={{ flex: 2.0, paddingRight: 4 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }} numberOfLines={2}>
-                    {prod.name}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    SKU: {prod.sku}
-                  </BaseText>
-                </View>
-                <BaseText variant="caption" color="textSecondary" style={{ flex: 1.3, fontSize: 10.5 }} numberOfLines={2}>
-                  {prod.category}
-                </BaseText>
-                <View style={{ flex: 1.5, alignItems: 'flex-end' }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: colors.primary, fontSize: 11.5, textAlign: 'right' }}>
-                    {formatCurrency(prod.revenue)}
-                  </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1, textAlign: 'right' }}>
-                    Tồn: {prod.stock.toLocaleString('vi-VN')}
-                  </BaseText>
+                  <View style={styles.gridCell}>
+                    <View style={[styles.iconBox, { backgroundColor: '#F5F3FF' }]}>
+                      <Ionicons name="time-outline" size={18} color="#7C3AED" />
+                    </View>
+                    <BaseText variant="caption" color="textSecondary" style={styles.cellLabel}>Thời gian viếng thăm</BaseText>
+                    <BaseText style={styles.cellValue}>{currentData.avgTime}</BaseText>
+                  </View>
                 </View>
               </View>
-            ));
-          })()}
-        </BaseCard>
+            </BaseCard>
 
-        {/* Công nợ quá hạn */}
-        <BaseCard style={[styles.sectionCard, { marginBottom: spacing.lg, paddingHorizontal: 12 }]}>
-          <View style={{ flexDirection: 'row', alignItems: 'center', marginBottom: spacing.md }}>
-            <Ionicons name="warning-outline" size={18} color="#D32F2F" style={{ marginRight: 6 }} />
-            <BaseText variant="h3" style={{ fontWeight: '800', color: '#D32F2F' }}>
-              Công nợ quá hạn
-            </BaseText>
-          </View>
+            {/* Card 4: Order Status Breakdown */}
+            <BaseCard style={styles.cardLayout}>
+              <BaseText variant="h3" style={{ fontWeight: '800', color: '#1E293B', marginBottom: 14 }}>
+                Trạng thái đơn hàng
+              </BaseText>
 
-          {(() => {
-            const debtsData = lists.overdueDebts.length > 0 ? lists.overdueDebts.map((d: any) => ({
-              customerName: d.customerName || 'Khách hàng',
-              limit: d.limit || 0,
-              remainingAmount: d.remainingAmount || 0
-            })) : [];
-
-            if (debtsData.length === 0) {
-              return (
-                <View style={{ paddingVertical: 20, alignItems: 'center', justifyContent: 'center' }}>
-                  <BaseText variant="caption" color="textSecondary">Không có công nợ quá hạn</BaseText>
+              {/* Status Row: Completed */}
+              <View style={styles.statusProgressRow}>
+                <View style={styles.statusProgressLabels}>
+                  <BaseText style={styles.statusName}>Đã hoàn thành</BaseText>
+                  <BaseText style={styles.statusValue}>{currentData.statusCounts.completed} đơn</BaseText>
                 </View>
-              );
-            }
+                <View style={styles.statusTrack}>
+                  <View style={[styles.statusFill, { backgroundColor: '#10B981', width: `${currentData.statusPercents.completed}%` }]} />
+                </View>
+              </View>
 
-            return debtsData.map((debt: any, idx: number) => (
-              <View key={idx} style={[styles.tableBodyRow, { borderBottomColor: '#F0F0F0', paddingVertical: 10 }]}>
+              {/* Status Row: Shipping */}
+              <View style={styles.statusProgressRow}>
+                <View style={styles.statusProgressLabels}>
+                  <BaseText style={styles.statusName}>Đang vận chuyển</BaseText>
+                  <BaseText style={styles.statusValue}>{currentData.statusCounts.shipping} đơn</BaseText>
+                </View>
+                <View style={styles.statusTrack}>
+                  <View style={[styles.statusFill, { backgroundColor: '#3B82F6', width: `${currentData.statusPercents.shipping}%` }]} />
+                </View>
+              </View>
+
+              {/* Status Row: Pending */}
+              <View style={styles.statusProgressRow}>
+                <View style={styles.statusProgressLabels}>
+                  <BaseText style={styles.statusName}>Chờ duyệt / Nháp</BaseText>
+                  <BaseText style={styles.statusValue}>{currentData.statusCounts.pending} đơn</BaseText>
+                </View>
+                <View style={styles.statusTrack}>
+                  <View style={[styles.statusFill, { backgroundColor: '#F59E0B', width: `${currentData.statusPercents.pending}%` }]} />
+                </View>
+              </View>
+
+              {/* Status Row: Cancelled */}
+              <View style={[styles.statusProgressRow, { marginBottom: 0 }]}>
+                <View style={styles.statusProgressLabels}>
+                  <BaseText style={styles.statusName}>Đã hủy đơn</BaseText>
+                  <BaseText style={styles.statusValue}>{currentData.statusCounts.cancelled} đơn</BaseText>
+                </View>
+                <View style={styles.statusTrack}>
+                  <View style={[styles.statusFill, { backgroundColor: '#EF4444', width: `${currentData.statusPercents.cancelled}%` }]} />
+                </View>
+              </View>
+            </BaseCard>
+
+            {/* Card 5: Commissions tracker */}
+            <BaseCard style={[styles.cardLayout, { borderLeftWidth: 4, borderLeftColor: colors.primary, marginBottom: 8 }]}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
                 <View style={{ flex: 1 }}>
-                  <BaseText variant="caption" style={{ fontWeight: '800', color: '#1E293B', fontSize: 11.5 }}>
-                    {debt.customerName}
+                  <BaseText variant="caption" color="textSecondary" style={styles.cardSubtitle}>
+                    HOA HỒNG TẠM TÍNH
                   </BaseText>
-                  <BaseText variant="caption" color="textSecondary" style={{ fontSize: 9.5, marginTop: 1 }}>
-                    Hạn mức: {formatCurrency(debt.limit)}
+                  <BaseText style={[styles.commissionText, { color: colors.primary }]}>
+                    {currentData.commission}
                   </BaseText>
                 </View>
-                <BaseText variant="caption" style={{ fontWeight: '900', color: '#D32F2F', fontSize: 12.5, textAlign: 'right' }}>
-                  {formatCurrency(debt.remainingAmount)}
-                </BaseText>
+                <View style={[styles.commissionBadge, { backgroundColor: colors.primary + '1A' }]}>
+                  <Ionicons name="wallet-outline" size={20} color={colors.primary} />
+                </View>
               </View>
-            ));
-          })()}
-        </BaseCard>
+              <BaseText variant="caption" style={{ color: '#64748B', marginTop: 8 }}>
+                * Được đối chiếu chuẩn xác theo từng mặt hàng và doanh số thực đạt của riêng bạn từ hệ thống.
+              </BaseText>
+            </BaseCard>
 
-      </View>
+          </View>
+        </ScrollView>
       )}
 
-        {/* Full-screen Detailed Order View Modal (Giao diện đẳng cấp, hiện đại, màu sắc nổi bật) */}
-        <Modal
-          visible={detailVisible}
-          animationType="slide"
-          onRequestClose={() => setDetailVisible(false)}
-        >
-          <View style={[styles.detailModalContainer, { backgroundColor: '#F4F6F8' }]}>
+      {/* MODAL: Notifications List (Sleek Modern Bottom Sheet) */}
+      <Modal
+        visible={notifModalVisible}
+        transparent={true}
+        animationType="slide"
+        onRequestClose={() => setNotifModalVisible(false)}
+      >
+        <View style={styles.notifModalOverlay}>
+          <View style={[
+            styles.notifModalContainer,
+            { paddingBottom: 20 + Math.max(insets.bottom, Platform.OS === 'android' ? 24 : 0) }
+          ]}>
+            {/* Grab Bar Handle */}
+            <View style={styles.notifModalGrabBar} />
 
-            {/* Premium Header Block */}
-            <View style={[styles.detailModalHeaderPremium, { backgroundColor: colors.primary }]}>
-              <View style={styles.headerLeftContainer}>
-                <TouchableOpacity onPress={() => setDetailVisible(false)} style={styles.closeBtnPremium}>
-                  <Ionicons name="chevron-back" size={22} color="#FFFFFF" />
-                </TouchableOpacity>
+            {/* Modal Header */}
+            <View style={styles.notifModalHeader}>
+              <View style={{ flexDirection: 'row', alignItems: 'center', gap: 10 }}>
+                <View style={{ width: 38, height: 38, borderRadius: 19, backgroundColor: '#ECFDF5', alignItems: 'center', justifyContent: 'center' }}>
+                  <Ionicons name="notifications" size={22} color={colors.primary} />
+                </View>
                 <View>
-                  <BaseText variant="caption" style={{ color: '#E8F5E9', fontWeight: 'bold', fontSize: 10, letterSpacing: 0.5 }}>
-                    CHI TIẾT ĐƠN HÀNG
-                  </BaseText>
-                  <BaseText variant="h2" style={{ color: '#FFFFFF', fontWeight: '900', fontSize: 16, marginTop: 1 }}>
-                    {selectedOrderDetails?.orderNumber || 'Mã đơn hàng'}
-                  </BaseText>
-                </View>
-              </View>
-              <View style={styles.headerRightBadge}>
-                <Ionicons name="receipt-outline" size={20} color="#FFFFFF" />
-              </View>
-            </View>
-
-            {detailsLoading || !selectedOrderDetails ? (
-              <View style={styles.detailLoader}>
-                <ActivityIndicator size="large" color={colors.primary} />
-                <BaseText variant="body" color="textSecondary" style={{ marginTop: 12, fontWeight: '700' }}>
-                  Đang đồng bộ dữ liệu...
-                </BaseText>
-              </View>
-            ) : (
-              <ScrollView contentContainerStyle={styles.detailScrollContent} showsVerticalScrollIndicator={false}>
-
-                {/* Status and Payment Badge Cards */}
-                <View style={styles.statusCardsRow}>
-                  <View style={[styles.statusMiniCard, { borderLeftColor: getOrderStatusColor(selectedOrderDetails.status) }]}>
-                    <View style={styles.miniCardHeader}>
-                      <Ionicons name="information-circle-outline" size={15} color={getOrderStatusColor(selectedOrderDetails.status)} />
-                      <BaseText variant="caption" style={{ marginLeft: 4, fontWeight: 'bold', color: '#64748B', fontSize: 9.5 }}>TRẠNG THÁI</BaseText>
-                    </View>
-                    <BaseText variant="body" style={{ fontWeight: '800', color: getOrderStatusColor(selectedOrderDetails.status), marginTop: 4, fontSize: 13.5 }}>
-                      {selectedOrderDetails.status === 'PENDING' ? 'Chờ duyệt' : selectedOrderDetails.status === 'APPROVED' ? 'Đã duyệt' : selectedOrderDetails.status === 'COMPLETED' ? 'Hoàn thành' : selectedOrderDetails.status}
+                  <BaseText style={styles.notifModalTitle}>Thông báo hệ thống</BaseText>
+                  {unreadCount > 0 ? (
+                    <BaseText style={{ fontSize: 11.5, color: '#059669', fontWeight: '700' }}>
+                      Có {unreadCount} thông báo chưa đọc
                     </BaseText>
-                  </View>
-
-                  <View style={[styles.statusMiniCard, { borderLeftColor: selectedOrderDetails.paymentStatus === 'PAID' ? '#10B981' : '#EF4444' }]}>
-                    <View style={styles.miniCardHeader}>
-                      <Ionicons name="wallet-outline" size={15} color={selectedOrderDetails.paymentStatus === 'PAID' ? '#10B981' : '#EF4444'} />
-                      <BaseText variant="caption" style={{ marginLeft: 4, fontWeight: 'bold', color: '#64748B', fontSize: 9.5 }}>THANH TOÁN</BaseText>
-                    </View>
-                    <BaseText variant="body" style={{ fontWeight: '800', color: selectedOrderDetails.paymentStatus === 'PAID' ? '#10B981' : '#EF4444', marginTop: 4, fontSize: 13.5 }}>
-                      {selectedOrderDetails.paymentStatus === 'PAID' ? 'Đã trả' : 'Chưa trả'}
-                    </BaseText>
-                  </View>
-                </View>
-
-                {/* Warehouse & Creator Cards */}
-                <View style={styles.infoCardsGrid}>
-                  <BaseCard style={[styles.detailCardPremium, { flex: 1, marginRight: 6 }]}>
-                    <View style={styles.detailCardHeaderRow}>
-                      <Ionicons name="business-outline" size={14} color={colors.primary} />
-                      <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>KHO XUẤT HÀNG</BaseText>
-                    </View>
-                    <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
-                      {selectedOrderDetails.warehouseId?.name || 'Kho Hà Nội'}
-                    </BaseText>
-                    <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
-                      {selectedOrderDetails.warehouseId?.address || 'Hà Nội'}
-                    </BaseText>
-                  </BaseCard>
-
-                  <BaseCard style={[styles.detailCardPremium, { flex: 1, marginLeft: 6 }]}>
-                    <View style={styles.detailCardHeaderRow}>
-                      <Ionicons name="person-outline" size={14} color={colors.primary} />
-                      <BaseText variant="caption" style={{ fontWeight: 'bold', marginLeft: 4, color: colors.primary, fontSize: 9.5 }}>NGƯỜI TẠO ĐƠN</BaseText>
-                    </View>
-                    <BaseText variant="body" style={{ fontWeight: '800', fontSize: 12.5, marginTop: 4, color: '#1E293B' }}>
-                      {selectedOrderDetails.salesId?.fullName || 'Anh Tú'}
-                    </BaseText>
-                    <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 10 }}>
-                      @{selectedOrderDetails.salesId?.username || 'anhtu123'}
-                    </BaseText>
-                  </BaseCard>
-                </View>
-
-                {/* Customer Information Card */}
-                <BaseText variant="h3" style={styles.sectionHeaderTitlePremium}>
-                  Thông tin khách hàng
-                </BaseText>
-                <BaseCard style={styles.detailCardPremium}>
-                  <View style={styles.customerRowItemPremium}>
-                    <View style={[styles.customerIconCircle, { backgroundColor: colors.primary }]}>
-                      <Ionicons name="business" size={16} color="#FFFFFF" />
-                    </View>
-                    <View style={{ flex: 1, marginLeft: 12 }}>
-                      <BaseText variant="body" style={{ fontWeight: '800', color: '#1E293B', fontSize: 13.5 }}>
-                        {selectedOrderDetails.customerId?.name || selectedOrderDetails.customerName || 'Khách vãng lai'}
-                      </BaseText>
-                      <BaseText variant="caption" color="textSecondary" style={{ marginTop: 2, fontSize: 11 }}>
-                        SĐT: {selectedOrderDetails.customerId?.phone || 'Chưa cập nhật'}
-                      </BaseText>
-                      <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 11 }}>
-                        Địa chỉ: {selectedOrderDetails.customerId?.address || 'Việt Nam'}
-                      </BaseText>
-                    </View>
-                  </View>
-                </BaseCard>
-
-
-
-                {/* Financial Summary Card */}
-                <BaseCard style={[styles.detailCardPremium, { marginTop: 4, backgroundColor: '#FFFFFF' }]}>
-                  <View style={styles.summaryRowPremium}>
-                    <BaseText variant="caption" style={{ color: '#64748B', fontWeight: 'bold', fontSize: 10 }}>TỔNG TIỀN HÀNG</BaseText>
-                    <BaseText variant="body" style={{ fontWeight: '700', color: '#334155' }}>{formatCurrency(selectedOrderDetails.totalAmount)}</BaseText>
-                  </View>
-                  <View style={[styles.summaryRowPremium, { marginTop: 8 }]}>
-                    <BaseText variant="caption" style={{ color: '#64748B', fontWeight: 'bold', fontSize: 10 }}>CHIẾT KHẤU ĐƠN</BaseText>
-                    <BaseText variant="body" style={{ fontWeight: '700', color: '#EF4444' }}>-{formatCurrency(selectedOrderDetails.discountAmount)}</BaseText>
-                  </View>
-                  <View style={[styles.summaryRowPremium, { marginTop: 10, borderTopWidth: 1, borderTopColor: '#E2E8F0', paddingTop: 10 }]}>
-                    <BaseText variant="body" style={{ fontWeight: '800', color: '#0F172A', fontSize: 12.5 }}>PHẢI THANH TOÁN</BaseText>
-                    <BaseText variant="h3" style={{ fontWeight: '900', color: colors.primary, fontSize: 15.5 }}>{formatCurrency(selectedOrderDetails.finalAmount)}</BaseText>
-                  </View>
-                  <View style={[styles.summaryRowPremium, { marginTop: 8 }]}>
-                    <BaseText variant="caption" style={{ color: '#10B981', fontWeight: 'bold', fontSize: 10 }}>ĐÃ THANH TOÁN</BaseText>
-                    <BaseText variant="body" style={{ fontWeight: '800', color: '#10B981' }}>{formatCurrency(selectedOrderDetails.paidAmount)}</BaseText>
-                  </View>
-                  <View style={[styles.summaryRowPremium, { marginTop: 8 }]}>
-                    <BaseText variant="body" style={{ fontWeight: '800', color: '#D32F2F', fontSize: 12.5 }}>NỢ GHI NHẬN</BaseText>
-                    <BaseText variant="body" style={{ fontWeight: '900', color: '#D32F2F', fontSize: 14 }}>
-                      {formatCurrency(Math.max(0, (selectedOrderDetails.finalAmount || 0) - (selectedOrderDetails.paidAmount || 0)))}
-                    </BaseText>
-                  </View>
-                </BaseCard>
-
-                {/* Real-time Tracking logs Timeline Card */}
-                <BaseText variant="h3" style={styles.sectionHeaderTitlePremium}>
-                  Lịch sử xử lý đơn (Realtime Tracking)
-                </BaseText>
-                <BaseCard style={[styles.detailCardPremium, { marginBottom: 16 }]}>
-                  {selectedOrderDetails.trackingLogs && selectedOrderDetails.trackingLogs.length > 0 ? (
-                    selectedOrderDetails.trackingLogs.map((log: any, index: number) => {
-                      const logDate = log.updatedAt ? new Date(log.updatedAt) : log.createdAt ? new Date(log.createdAt) : new Date();
-                      const hours = String(logDate.getHours()).padStart(2, '0');
-                      const minutes = String(logDate.getMinutes()).padStart(2, '0');
-                      const day = String(logDate.getDate()).padStart(2, '0');
-                      const month = String(logDate.getMonth() + 1).padStart(2, '0');
-                      const year = logDate.getFullYear();
-
-                      const logTime = `${hours}:${minutes}`;
-                      const logDay = `${day}/${month}/${year}`;
-                      const isLast = index === selectedOrderDetails.trackingLogs.length - 1;
-
-                      return (
-                        <View key={index} style={styles.timelineRow}>
-                          <View style={styles.timelineIndicators}>
-                            <View style={[styles.timelineDotPremium, { backgroundColor: colors.primary }]} />
-                            {!isLast && <View style={styles.timelineLinePremium} />}
-                          </View>
-                          <View style={styles.timelineContent}>
-                            <View style={styles.timelineContentHeader}>
-                              <BaseText variant="body" style={{ fontWeight: '800', color: '#1E293B', fontSize: 12.5 }}>
-                                {log.status === 'PENDING' ? 'Chờ duyệt xuất kho' : log.status === 'APPROVED' ? 'Đã duyệt đơn' : log.status}
-                              </BaseText>
-                              <BaseText variant="caption" style={{ color: '#94A3B8', fontSize: 9.5 }}>
-                                {logTime} {logDay}
-                              </BaseText>
-                            </View>
-                            <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1 }}>
-                              Người thực hiện: <BaseText variant="caption" style={{ fontWeight: 'bold' }}>{log.updatedBy?.fullName || 'Anh Tú'}</BaseText>
-                            </BaseText>
-                            <View style={styles.notesContainer}>
-                              <BaseText variant="caption" style={{ fontStyle: 'italic', color: '#475569' }}>
-                                Ghi chú: {log.notes || 'Khởi tạo đơn hàng mới, chờ duyệt xuất kho.'}
-                              </BaseText>
-                            </View>
-                          </View>
-                        </View>
-                      );
-                    })
                   ) : (
-                    <BaseText variant="body" color="textSecondary">
-                      Chưa ghi nhận lịch sử xử lý nào.
+                    <BaseText style={{ fontSize: 11.5, color: '#94A3B8', fontWeight: '500' }}>
+                      Đã đọc tất cả thông báo
                     </BaseText>
                   )}
-                </BaseCard>
-
-              </ScrollView>
-            )}
-          </View>
-        </Modal>
-
-        {/* ==================== NOTIFICATIONS MODAL ==================== */}
-        <Modal visible={notifModalVisible} animationType="slide" transparent>
-          <View style={styles.modalOverlay}>
-            <View style={[styles.modalContent, { borderTopLeftRadius: borderRadius.lg, borderTopRightRadius: borderRadius.lg }]}>
-              <View style={styles.modalHeader}>
-                <View style={{ flexDirection: 'row', alignItems: 'center' }}>
-                  <Ionicons name="notifications" size={20} color={colors.primary} style={{ marginRight: 6 }} />
-                  <BaseText variant="body" style={{ fontWeight: 'bold', fontSize: 15 }}>Thông báo của bản thân</BaseText>
                 </View>
-                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 12 }}>
-                  {unreadCount > 0 && (
-                    <TouchableOpacity onPress={handleMarkAllRead}>
-                      <BaseText variant="caption" style={{ color: colors.primary, fontWeight: 'bold', fontSize: 11 }}>Đọc tất cả</BaseText>
-                    </TouchableOpacity>
-                  )}
-                  <TouchableOpacity onPress={() => setNotifModalVisible(false)}>
-                    <Ionicons name="close" size={20} color="#334155" />
+              </View>
+              <TouchableOpacity onPress={() => setNotifModalVisible(false)} style={{ padding: 4 }}>
+                <Ionicons name="close-circle-outline" size={26} color="#94A3B8" />
+              </TouchableOpacity>
+            </View>
+
+            {/* Action Bar */}
+            <View style={styles.notifActionBar}>
+              <TouchableOpacity onPress={markAllNotifsAsRead} style={styles.markReadBtn} activeOpacity={0.75}>
+                <Ionicons name="checkmark-done-outline" size={16} color={colors.primary} />
+                <BaseText style={[styles.markReadText, { color: colors.primary }]}>Đánh dấu đã đọc tất cả</BaseText>
+              </TouchableOpacity>
+            </View>
+
+            {/* Notifications List */}
+            <FlatList
+              data={notifications}
+              keyExtractor={(item, idx) => item._id || String(idx)}
+              contentContainerStyle={{ paddingHorizontal: 16, paddingTop: 10, paddingBottom: 24 }}
+              showsVerticalScrollIndicator={false}
+              ListEmptyComponent={
+                <View style={styles.emptyNotifBox}>
+                  <Ionicons name="notifications-off-outline" size={46} color="#CBD5E1" />
+                  <BaseText style={styles.emptyNotifText}>Chưa có thông báo nào</BaseText>
+                </View>
+              }
+              renderItem={({ item }) => {
+                const isUnread = item.unread || !item.read;
+                return (
+                  <TouchableOpacity
+                    style={[
+                      styles.notifItemCard,
+                      isUnread ? styles.notifItemUnread : styles.notifItemRead
+                    ]}
+                    onPress={() => handleNotificationClick(item)}
+                    activeOpacity={0.8}
+                  >
+                    {/* Dynamic Styled Icon Circle */}
+                    <View style={[styles.notifIconCircle, { backgroundColor: getNotifBgColor(item, isUnread) }]}>
+                      <Ionicons
+                        name={getNotifIconName(item)}
+                        size={22}
+                        color={getNotifIconColor(item, isUnread)}
+                      />
+                    </View>
+
+                    {/* Main Content Info */}
+                    <View style={{ flex: 1, marginLeft: 12 }}>
+                      <View style={{ flexDirection: 'row', alignItems: 'flex-start', justifyContent: 'space-between' }}>
+                        <BaseText style={[styles.notifTitle, isUnread && styles.notifTitleUnread]} numberOfLines={2}>
+                          {item.title || 'Thông báo mới'}
+                        </BaseText>
+                        {isUnread && <View style={styles.unreadDot} />}
+                      </View>
+
+                      {item.message || item.content ? (
+                        <BaseText style={styles.notifMessage} numberOfLines={2}>
+                          {item.message || item.content}
+                        </BaseText>
+                      ) : null}
+
+                      {/* Footer Row: Timestamp & Smart Action Hint */}
+                      <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                        <BaseText style={styles.notifTime}>
+                          {formatNotifDate(item.createdAt)}
+                        </BaseText>
+                        <View style={{ flexDirection: 'row', alignItems: 'center', gap: 2 }}>
+                          <BaseText style={{ fontSize: 11.5, fontWeight: '700', color: colors.primary }}>
+                            {getNotifActionText(item)}
+                          </BaseText>
+                          <Ionicons name="chevron-forward" size={13} color={colors.primary} />
+                        </View>
+                      </View>
+                    </View>
                   </TouchableOpacity>
-                </View>
-              </View>
+                );
+              }}
+            />
+          </View>
+        </View>
+      </Modal>
 
-              {visibleNotifications.length === 0 ? (
-                <View style={{ flex: 1, justifyContent: 'center', alignItems: 'center', padding: 32 }}>
-                  <Ionicons name="notifications-off-outline" size={48} color="#cbd5e1" style={{ marginBottom: 10 }} />
-                  <BaseText variant="body" color="textSecondary">Bạn không có thông báo nào</BaseText>
-                </View>
-              ) : (
-                <FlatList
-                  data={visibleNotifications.slice(0, visibleLimit)}
-                  keyExtractor={(item) => item._id}
-                  renderItem={({ item }) => {
-                    const getIcon = () => {
-                      switch (item.type) {
-                        case 'order': return { name: 'cart-outline', bg: '#e0f2fe', color: '#0284c7', border: '#3b82f6' };
-                        case 'warning': return { name: 'warning-outline', bg: '#fef3c7', color: '#d97706', border: '#f59e0b' };
-                        case 'kpi': return { name: 'trophy-outline', bg: '#f0fdf4', color: '#16a34a', border: '#10b981' };
-                        default: return { name: 'notifications-outline', bg: '#f1f5f9', color: '#475569', border: '#64748b' };
-                      }
-                    };
-                    const icon = getIcon();
-                    return (
-                      <TouchableOpacity
-                        onPress={() => handleNotifClick(item)}
-                        style={[
-                          styles.notifItem,
-                          { borderLeftColor: item.unread ? icon.border : '#E2E8F0' },
-                          !item.unread && { opacity: 0.62, backgroundColor: '#F8FAFC' }
-                        ]}
-                      >
-                        <View style={[styles.notifIconCircle, { backgroundColor: item.unread ? icon.bg : '#F1F5F9' }]}>
-                          <Ionicons name={icon.name as any} size={16} color={item.unread ? icon.color : '#94A3B8'} />
-                        </View>
-                        <View style={{ flex: 1, marginLeft: 10 }}>
-                          <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
-                            <BaseText variant="body" style={{ fontWeight: item.unread ? '800' : '600', color: '#1E293B', fontSize: 12.5 }}>
-                              {item.title}
-                            </BaseText>
-                            {item.unread && <View style={{ width: 5, height: 5, borderRadius: 2.5, backgroundColor: '#EF4444' }} />}
-                          </View>
-                          <BaseText variant="caption" color="textSecondary" style={{ marginTop: 1, fontSize: 11, lineHeight: 14 }}>
-                            {item.body}
-                          </BaseText>
-                          <BaseText variant="caption" style={{ color: '#94A3B8', fontSize: 9.5, marginTop: 2 }}>
-                            {item.time}
-                          </BaseText>
-                        </View>
-                      </TouchableOpacity>
-                    );
-                  }}
-                  ListFooterComponent={() => {
-                    if (visibleNotifications.length > visibleLimit) {
-                      return (
-                        <TouchableOpacity
-                          onPress={() => setVisibleLimit(prev => prev + 10)}
-                          style={styles.viewMoreBtn}
-                        >
-                          <BaseText style={styles.viewMoreText}>Xem thêm thông báo cũ ({visibleNotifications.length - visibleLimit})</BaseText>
-                          <Ionicons name="chevron-down" size={14} color={colors.primary} style={{ marginLeft: 4 }} />
-                        </TouchableOpacity>
-                      );
-                    }
-                    return null;
-                  }}
-                  contentContainerStyle={{ padding: 16, paddingBottom: 32 }}
-                />
+      {/* MODAL: Selected Notification Detail */}
+      <Modal
+        visible={!!selectedNotifForAlert}
+        transparent={true}
+        animationType="fade"
+        onRequestClose={() => setSelectedNotifForAlert(null)}
+      >
+        <View style={styles.alertOverlay}>
+          <View style={styles.alertCard}>
+            <View style={[styles.alertHeader, { backgroundColor: colors.primary + '14' }]}>
+              <Ionicons name="notifications-circle" size={32} color={colors.primary} />
+              <BaseText style={styles.alertTitle}>{selectedNotifForAlert?.title || 'Chi tiết thông báo'}</BaseText>
+            </View>
+            <ScrollView style={{ maxHeight: 220, padding: 16 }}>
+              <BaseText style={styles.alertBodyText}>
+                {selectedNotifForAlert?.message || selectedNotifForAlert?.content || ''}
+              </BaseText>
+              {selectedNotifForAlert?.createdAt && (
+                <BaseText style={{ fontSize: 11.5, color: '#94A3B8', marginTop: 14, fontWeight: '600' }}>
+                  Thời gian: {formatNotifDate(selectedNotifForAlert.createdAt)}
+                </BaseText>
               )}
+            </ScrollView>
+            <View style={styles.alertFooter}>
+              <TouchableOpacity
+                style={[styles.alertCloseBtn, { backgroundColor: colors.primary }]}
+                onPress={() => setSelectedNotifForAlert(null)}
+              >
+                <BaseText style={{ color: '#FFF', fontWeight: '700', fontSize: 14 }}>Đóng</BaseText>
+              </TouchableOpacity>
             </View>
           </View>
-        </Modal>
+        </View>
+      </Modal>
 
-        {/* ==================== CUSTOM PREMIUM ALERT DIALOG ==================== */}
-        <Modal visible={customAlertVisible} transparent animationType="fade" onRequestClose={() => setCustomAlertVisible(false)}>
-          <View style={styles.customAlertOverlay}>
-            <TouchableWithoutFeedback onPress={() => setCustomAlertVisible(false)}>
-              <View style={StyleSheet.absoluteFillObject} />
-            </TouchableWithoutFeedback>
-            
-            <View style={styles.customAlertContent}>
-              {/* Header Icon based on Type */}
-              <View style={[styles.customAlertIconWrapper, {
-                backgroundColor:
-                  selectedNotifForAlert?.type === 'order' ? '#e0f2fe' :
-                  selectedNotifForAlert?.type === 'warning' ? '#fef3c7' :
-                  selectedNotifForAlert?.type === 'kpi' ? '#f0fdf4' : '#f1f5f9'
-              }]}>
-                <Ionicons
-                  name={
-                    selectedNotifForAlert?.type === 'order' ? 'cart' :
-                    selectedNotifForAlert?.type === 'warning' ? 'warning' :
-                    selectedNotifForAlert?.type === 'kpi' ? 'trophy' : 'notifications'
-                  }
-                  size={26}
-                  color={
-                    selectedNotifForAlert?.type === 'order' ? '#0284c7' :
-                    selectedNotifForAlert?.type === 'warning' ? '#d97706' :
-                    selectedNotifForAlert?.type === 'kpi' ? '#16a34a' : '#475569'
-                  }
-                />
-              </View>
-
-              <BaseText style={styles.customAlertTitle}>{selectedNotifForAlert?.title}</BaseText>
-              <BaseText style={styles.customAlertBody}>{selectedNotifForAlert?.body}</BaseText>
-
-              {/* Action Buttons */}
-              <View style={styles.customAlertActions}>
-                <TouchableOpacity
-                  onPress={async () => {
-                    if (selectedNotifForAlert) {
-                      const id = selectedNotifForAlert._id;
-                      const nextUnreadState = !selectedNotifForAlert.unread;
-                      try {
-                        if (selectedNotifForAlert.unread) {
-                          await api.patch(`/notifications/${id}/read`);
-                        } else {
-                          await api.patch(`/notifications/${id}/unread`);
-                        }
-                        setNotifications(prev => prev.map(n => n._id === id ? { ...n, unread: nextUnreadState } : n));
-                      } catch (e) {
-                        console.warn(e);
-                      }
-                      setCustomAlertVisible(false);
-                    }
-                  }}
-                  style={styles.customAlertSecondaryBtn}
-                >
-                  <BaseText style={styles.customAlertSecondaryText}>
-                    {selectedNotifForAlert?.unread ? 'Đánh dấu đã đọc' : 'Đánh dấu chưa đọc'}
-                  </BaseText>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => {
-                    if (selectedNotifForAlert) {
-                      setCustomAlertVisible(false);
-                      // Defer navigation slightly to let modal fade out
-                      setTimeout(() => {
-                        setNotifModalVisible(false);
-                        if (selectedNotifForAlert.type === 'order' && selectedNotifForAlert.relatedId) {
-                          openOrderDetails(selectedNotifForAlert.relatedId);
-                        } else if (selectedNotifForAlert.title.includes('chấm công') || selectedNotifForAlert.title.includes('Check-out')) {
-                          router.push('/(tabs)/attendance');
-                        } else if (selectedNotifForAlert.type === 'kpi' || selectedNotifForAlert.type === 'warning') {
-                          router.push('/(tabs)/reports');
-                        }
-                      }, 120);
-                    }
-                  }}
-                  style={[styles.customAlertPrimaryBtn, { backgroundColor: colors.primary }]}
-                >
-                  <BaseText style={styles.customAlertPrimaryText}>Đi tới liên kết</BaseText>
-                </TouchableOpacity>
-
-                <TouchableOpacity
-                  onPress={() => setCustomAlertVisible(false)}
-                  style={styles.customAlertCancelBtn}
-                >
-                  <BaseText style={styles.customAlertCancelText}>Hủy bỏ</BaseText>
-                </TouchableOpacity>
-              </View>
-            </View>
-          </View>
-        </Modal>
-    </ScrollView>
+    </View>
   );
 }
 
@@ -1447,12 +1016,7 @@ const styles = StyleSheet.create({
   container: {
     flex: 1,
   },
-  loaderContainer: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  header: {
+  headerBanner: {
     paddingHorizontal: 16,
     borderBottomLeftRadius: 16,
     borderBottomRightRadius: 16,
@@ -1462,632 +1026,468 @@ const styles = StyleSheet.create({
     shadowRadius: 6,
     elevation: 5,
   },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  userInfoContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  avatar: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-    backgroundColor: '#FFFFFF',
-    marginRight: 10,
-  },
-  userDetails: {
-    justifyContent: 'center',
-  },
-  userName: {
-    color: '#FFFFFF',
-    fontWeight: '800',
-    fontSize: 16,
-  },
-  welcomeText: {
-    color: 'rgba(255, 255, 255, 0.85)',
-    fontSize: 11.5,
-    marginTop: 1,
-  },
-  refreshBtn: {
-    width: 36,
-    height: 36,
-    borderRadius: 18,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  gridContainer: {
-    flexDirection: 'row',
-    flexWrap: 'wrap',
-    justifyContent: 'space-between',
-    marginTop: -16,
-    marginBottom: 8,
-  },
-  gridKpiCard: {
-    width: '48.5%',
-    padding: 12,
-    marginVertical: 6,
-    backgroundColor: '#FFFFFF',
-  },
-  kpiHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 4,
-  },
-  kpiTitle: {
-    fontWeight: 'bold',
-    fontSize: 10.5,
-    marginLeft: 4,
-    textTransform: 'uppercase',
-  },
-  kpiValue: {
-    fontSize: 15,
-    fontWeight: '800',
-    marginVertical: 2,
-  },
-  kpiSub: {
-    fontSize: 10,
-    fontWeight: '700',
-  },
-  sectionCard: {
-    padding: 16,
-    backgroundColor: '#FFFFFF',
-  },
-  sectionHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    borderBottomColor: '#F0F0F0',
-    paddingBottom: 6,
-  },
-  warningItemRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 6,
-  },
-  warningIconWrapper: {
-    width: 24,
-    height: 24,
-    borderRadius: 12,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginRight: 10,
-  },
-  warningTextContainer: {
-    flex: 1,
-  },
-  warningMainText: {
-    fontWeight: '700',
-    fontSize: 12,
-    color: '#333333',
-  },
-  warningSubText: {
-    fontSize: 10,
-    marginTop: 1,
-  },
-  chartHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    marginBottom: 8,
-  },
-  tabSelector: {
-    flexDirection: 'row',
-    backgroundColor: '#EEEEEE',
-    padding: 2,
-  },
-  tabSelectorBtn: {
-    paddingHorizontal: 7,
-    paddingVertical: 3,
-    borderRadius: 4,
-  },
-  tabBtnText: {
-    fontWeight: 'bold',
-    fontSize: 9.5,
-    color: '#6b7280',
-  },
-  chartLegendRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'flex-end',
-    marginBottom: 8,
-  },
-  legendItem: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginLeft: 12,
-  },
-  legendDot: {
-    width: 8,
-    height: 8,
-    marginRight: 4,
-  },
-  yAxisLabels: {
-    position: 'absolute',
-    left: 0,
-    justifyContent: 'space-between',
-    width: 32,
-    alignItems: 'flex-end',
-    paddingRight: 4,
-  },
-  yAxisText: {
-    fontSize: 9,
-    color: '#94a3b8',
-    fontWeight: '700',
-  },
-  xAxisRow: {
-    position: 'absolute',
-    height: 20,
-  },
-  xAxisLabelWrapper: {
-    position: 'absolute',
-    width: 30,
-    alignItems: 'center',
-  },
-  xAxisText: {
-    fontSize: 9,
-    color: '#94a3b8',
-    textAlign: 'center',
-  },
-  tooltipContainer: {
-    position: 'absolute',
-    width: 140,
-    backgroundColor: 'rgba(15, 23, 42, 0.95)',
-    borderRadius: 6,
-    padding: 8,
-    borderWidth: 1,
-    borderColor: '#334155',
-    zIndex: 99,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 2 },
-    shadowOpacity: 0.15,
-    shadowRadius: 3,
-    elevation: 5,
-  },
-  listRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-  },
-  tableHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 8,
-    backgroundColor: '#F8FAFC',
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-    marginBottom: 4,
-    paddingHorizontal: 4,
-  },
-  tableHeaderCell: {
-    color: '#475569',
-    fontSize: 10,
-  },
-  tableBodyRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 12,
-    borderBottomWidth: StyleSheet.hairlineWidth,
-    paddingHorizontal: 4,
-  },
-  orderLinkText: {
-    color: '#0284C7',
-    fontSize: 11,
-  },
-  statusBadge: {
-    paddingHorizontal: 6,
-    paddingVertical: 2,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailModalContainer: {
-    flex: 1,
-  },
-  detailModalHeaderPremium: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-    paddingHorizontal: 16,
-    paddingTop: 45,
-    paddingBottom: 16,
-    borderBottomLeftRadius: 16,
-    borderBottomRightRadius: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 6,
-    elevation: 8,
-  },
-  headerLeftContainer: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  closeBtnPremium: {
-    padding: 6,
+  notifBtn: {
+    width: 40,
+    height: 40,
     borderRadius: 20,
-    marginRight: 12,
-  },
-  headerRightBadge: {
-    width: 38,
-    height: 38,
-    borderRadius: 19,
-    backgroundColor: 'rgba(255, 255, 255, 0.15)',
     alignItems: 'center',
     justifyContent: 'center',
+    position: 'relative',
   },
-  statusCardsRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginBottom: 12,
-  },
-  statusMiniCard: {
-    flex: 1,
-    backgroundColor: '#FFFFFF',
-    borderRadius: 8,
-    padding: 10,
-    marginHorizontal: 4,
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 2,
-  },
-  miniCardHeader: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  infoCardsGrid: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    marginHorizontal: -4,
-  },
-  detailCardPremium: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    padding: 12,
-    marginHorizontal: 4,
-    marginBottom: 12,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.05,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  detailCardHeaderRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    borderBottomWidth: 0.5,
-    borderBottomColor: '#F3F4F6',
-    paddingBottom: 4,
-    marginBottom: 4,
-  },
-  sectionHeaderTitlePremium: {
-    fontSize: 11,
-    fontWeight: '800',
-    color: '#374151',
-    textTransform: 'uppercase',
-    marginTop: 6,
-    marginBottom: 8,
-    borderLeftWidth: 3,
-    borderLeftColor: '#10B981',
-    paddingLeft: 6,
-    letterSpacing: 0.5,
-  },
-  customerRowItemPremium: {
-    flexDirection: 'row',
-    alignItems: 'center',
-  },
-  customerIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    backgroundColor: '#10B981',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  tableHeaderPremium: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    backgroundColor: '#F1F5F9',
-    paddingVertical: 8,
-    paddingHorizontal: 10,
-    borderTopLeftRadius: 10,
-    borderTopRightRadius: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
-  },
-  thTextPremium: {
-    fontSize: 10,
-    fontWeight: '800',
-    color: '#64748B',
-    letterSpacing: 0.5,
-  },
-  tableRowPremium: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    paddingVertical: 10,
-    paddingHorizontal: 10,
-    borderBottomWidth: 1,
-    borderBottomColor: '#F1F5F9',
-  },
-  itemThumbPremium: {
-    width: 32,
-    height: 32,
-    borderRadius: 6,
-  },
-  itemsCardContainer: {
-    marginBottom: 12,
-  },
-  productItemCard: {
-    flexDirection: 'row',
-    backgroundColor: '#FFFFFF',
-    borderRadius: 10,
-    padding: 12,
-    marginBottom: 8,
-    borderWidth: 1,
-    borderColor: '#E5E7EB',
-    borderLeftWidth: 4,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.04,
-    shadowRadius: 2,
-    elevation: 1,
-  },
-  productBadgeLeft: {
-    width: 34,
-    height: 34,
-    borderRadius: 17,
-    backgroundColor: '#F3F4F6',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  priceCalculationRow: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-    marginTop: 6,
-    borderTopWidth: 0.5,
-    borderTopColor: '#F3F4F6',
-    paddingTop: 4,
-  },
-  summaryRowPremium: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  timelineDotPremium: {
-    width: 10,
-    height: 10,
-    borderRadius: 5,
-    borderWidth: 2,
-    borderColor: '#FFFFFF',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 1 },
-    shadowOpacity: 0.2,
-    shadowRadius: 1,
-    elevation: 2,
-  },
-  timelineLinePremium: {
-    width: 2,
-    flex: 1,
-    backgroundColor: '#D1D5DB',
-    marginVertical: 4,
-  },
-  timelineContentHeader: {
-    flexDirection: 'row',
-    justifyContent: 'space-between',
-    alignItems: 'center',
-  },
-  notesContainer: {
-    marginTop: 4,
-    backgroundColor: '#F9FAFB',
-    borderRadius: 4,
-    padding: 6,
-    borderWidth: 0.5,
-    borderColor: '#F3F4F6',
-  },
-
-  detailLoader: {
-    flex: 1,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  detailScrollContent: {
-    padding: 12,
-  },
-  timelineRow: {
-    flexDirection: 'row',
-    marginBottom: 16,
-  },
-  timelineIndicators: {
-    width: 16,
-    alignItems: 'center',
-    marginRight: 12,
-  },
-  timelineContent: {
-    flex: 1,
-  },
-  badgeContainer: {
+  notifBadge: {
     position: 'absolute',
-    top: -2,
-    right: -2,
+    top: 2,
+    right: 2,
     backgroundColor: '#EF4444',
     borderRadius: 10,
-    minWidth: 16,
-    height: 16,
-    paddingHorizontal: 3,
-    justifyContent: 'center',
+    minWidth: 18,
+    height: 18,
+    paddingHorizontal: 4,
     alignItems: 'center',
+    justifyContent: 'center',
     borderWidth: 1.5,
     borderColor: '#059669',
   },
-  badgeText: {
+  notifBadgeText: {
     color: '#FFFFFF',
-    fontSize: 9,
-    fontWeight: '900',
-    lineHeight: 12,
-    textAlign: 'center',
-    textAlignVertical: 'center',
-    includeFontPadding: false,
+    fontSize: 10,
+    fontWeight: '800',
   },
-  notifItem: {
+  headerProfileRow: {
     flexDirection: 'row',
-    padding: 12,
-    borderRadius: 12,
+    alignItems: 'center',
+    width: '100%',
+    paddingHorizontal: 4,
+  },
+  headerAvatarCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderWidth: 1.5,
+    borderColor: '#FFF',
+  },
+  headerAvatarImage: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    borderWidth: 1.5,
+    borderColor: '#FFF',
+    resizeMode: 'cover',
+  },
+  headerAvatarText: {
+    fontSize: 18,
+    color: '#FFF',
+    fontWeight: 'bold',
+  },
+  headerProfileTexts: {
+    marginLeft: 12,
+    flex: 1,
+  },
+  headerTitle: {
+    fontSize: 17.5,
+    fontWeight: '800',
+    color: '#FFF',
+  },
+  headerSubtitle: {
+    fontSize: 12,
+    color: 'rgba(255, 255, 255, 0.85)',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  filterContainer: {
+    paddingHorizontal: 16,
+    marginTop: 14,
+    marginBottom: 10,
+    zIndex: 20,
+  },
+  filterPillWrapper: {
+    flexDirection: 'row',
+    backgroundColor: '#E2E8F0',
+    borderRadius: 25,
+    padding: 3,
+  },
+  filterTab: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 22,
+  },
+  filterTabText: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#64748B',
+  },
+  activeTabText: {
+    color: '#FFFFFF',
+  },
+  scrollContent: {
+    paddingHorizontal: 16,
+    paddingTop: 4,
+    paddingBottom: 8,
+  },
+  centerLoader: {
+    flex: 1,
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 40,
+  },
+  cardLayout: {
+    marginBottom: 14,
+    padding: 16,
+    borderRadius: 16,
     backgroundColor: '#FFFFFF',
-    marginBottom: 8,
-    elevation: 2,
-    shadowColor: '#0f172a',
+    shadowColor: '#000',
     shadowOffset: { width: 0, height: 2 },
     shadowOpacity: 0.05,
-    shadowRadius: 4,
-    borderLeftWidth: 4.5,
+    shadowRadius: 8,
+    elevation: 2,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
   },
-  notifIconCircle: {
-    width: 32,
-    height: 32,
-    borderRadius: 16,
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  viewMoreBtn: {
+  cardHeaderRow: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    paddingVertical: 12,
-    backgroundColor: '#F8FAFC',
-    borderRadius: 10,
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    marginTop: 6,
-    marginBottom: 24,
+    justifyContent: 'space-between',
   },
-  viewMoreText: {
-    color: '#059669',
-    fontWeight: 'bold',
-    fontSize: 12,
+  cardHeaderTitle: {
+    fontWeight: '800',
+    color: '#1E293B',
   },
-  modalOverlay: {
+  cardSubtitle: {
+    fontSize: 11,
+    fontWeight: '800',
+    letterSpacing: 0.6,
+  },
+  revenueText: {
+    fontSize: 26,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  dividerLight: {
+    height: 1,
+    backgroundColor: '#F1F5F9',
+    marginVertical: 12,
+  },
+  revenueSplitRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  revenueSplitCol: {
     flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.55)', // Làm mờ tối nền đằng sau để tập trung vào bảng thông báo
+  },
+  revenueSplitCollected: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#059669',
+    marginTop: 2,
+  },
+  revenueSplitDebt: {
+    fontSize: 15,
+    fontWeight: '800',
+    color: '#DC2626',
+    marginTop: 2,
+  },
+  progressBarContainer: {
+    marginTop: 6,
+  },
+  progressBarTrack: {
+    height: 9,
+    borderRadius: 5,
+    backgroundColor: '#F1F5F9',
+    overflow: 'hidden',
+  },
+  progressBarFill: {
+    height: '100%',
+    borderRadius: 5,
+  },
+  progressBarLabelRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginTop: 8,
+  },
+  chartTitleHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    marginBottom: 16,
+  },
+  chartCanvas: {
+    height: 160,
+    width: '100%',
+    position: 'relative',
+  },
+  gridLine: {
+    position: 'absolute',
+    left: 0,
+    right: 0,
+    height: 1,
+    borderBottomWidth: 0.5,
+    borderBottomColor: '#F1F5F9',
+  },
+  barLabel: {
+    fontSize: 11,
+    fontWeight: '700',
+    color: '#475569',
+    marginTop: 5,
+  },
+  barWeeks: {
+    fontSize: 10,
+    color: '#94A3B8',
+    fontWeight: '600',
+    marginTop: 2,
+  },
+  chartLabelsRow: {
+    position: 'absolute',
+    bottom: 0,
+    height: 35,
+  },
+  chartLabelWrapper: {
+    position: 'absolute',
+    width: 50,
+    alignItems: 'center',
+    bottom: 0,
+  },
+  gridContainer: {
+    marginTop: 4,
+  },
+  gridRow: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    marginBottom: 12,
+  },
+  gridCell: {
+    width: '48%',
+    backgroundColor: '#F8FAFC',
+    borderRadius: 12,
+    padding: 12,
+    borderWidth: 1,
+    borderColor: '#F1F5F9',
+  },
+  iconBox: {
+    width: 32,
+    height: 32,
+    borderRadius: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    marginBottom: 8,
+  },
+  cellLabel: {
+    fontWeight: '600',
+    fontSize: 11.5,
+  },
+  cellValue: {
+    fontSize: 14.5,
+    fontWeight: '800',
+    color: '#1E293B',
+    marginTop: 3,
+  },
+  statusProgressRow: {
+    marginBottom: 12,
+  },
+  statusProgressLabels: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 6,
+  },
+  statusName: {
+    fontSize: 13,
+    fontWeight: '600',
+    color: '#475569',
+  },
+  statusValue: {
+    fontSize: 12.5,
+    fontWeight: '700',
+    color: '#1E293B',
+  },
+  statusTrack: {
+    height: 6,
+    borderRadius: 3,
+    backgroundColor: '#F1F5F9',
+    overflow: 'hidden',
+  },
+  statusFill: {
+    height: '100%',
+    borderRadius: 3,
+  },
+  commissionText: {
+    fontSize: 22,
+    fontWeight: '900',
+    marginTop: 4,
+  },
+  commissionBadge: {
+    width: 42,
+    height: 42,
+    borderRadius: 21,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  /* Notifications Modal Styles */
+  notifModalOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(15, 23, 42, 0.6)',
     justifyContent: 'flex-end',
   },
-  modalContent: {
-    backgroundColor: '#F1F5F9', // Đổi sang màu nền xám nhạt đục hoàn toàn (Solid) để đè hoàn toàn nội dung đằng sau
+  notifModalContainer: {
+    backgroundColor: '#FFFFFF',
     borderTopLeftRadius: 24,
     borderTopRightRadius: 24,
-    maxHeight: '80%',
-    minHeight: '60%',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: -6 },
-    shadowOpacity: 0.15,
-    shadowRadius: 12,
-    elevation: 24,
+    maxHeight: '85%',
+    paddingBottom: 20,
   },
-  modalHeader: {
+  notifModalGrabBar: {
+    width: 40,
+    height: 4,
+    borderRadius: 2,
+    backgroundColor: '#E2E8F0',
+    alignSelf: 'center',
+    marginTop: 10,
+    marginBottom: 2,
+  },
+  notifModalHeader: {
     flexDirection: 'row',
     alignItems: 'center',
     justifyContent: 'space-between',
     paddingHorizontal: 20,
-    paddingVertical: 18,
-    backgroundColor: '#FFFFFF',
-    borderTopLeftRadius: 24,
-    borderTopRightRadius: 24,
+    paddingTop: 10,
+    paddingBottom: 14,
     borderBottomWidth: 1,
-    borderBottomColor: '#E2E8F0',
+    borderBottomColor: '#F1F5F9',
   },
-  customAlertOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-    padding: 24,
-  },
-  customAlertContent: {
-    backgroundColor: '#FFFFFF',
-    borderRadius: 20,
-    padding: 24,
-    width: '100%',
-    maxWidth: 300,
-    alignItems: 'center',
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 8 },
-    shadowOpacity: 0.2,
-    shadowRadius: 16,
-    elevation: 10,
-  },
-  customAlertIconWrapper: {
-    width: 56,
-    height: 56,
-    borderRadius: 28,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 14,
-  },
-  customAlertTitle: {
-    fontSize: 15,
+  notifModalTitle: {
+    fontSize: 17,
     fontWeight: '800',
-    color: '#1E293B',
-    textAlign: 'center',
-    marginBottom: 8,
+    color: '#0F172A',
   },
-  customAlertBody: {
-    fontSize: 12,
-    color: '#475569',
-    textAlign: 'center',
-    lineHeight: 18,
-    marginBottom: 20,
+  notifActionBar: {
+    paddingHorizontal: 20,
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#F8FAFC',
+    alignItems: 'flex-end',
   },
-  customAlertActions: {
-    width: '100%',
-    gap: 8,
-  },
-  customAlertPrimaryBtn: {
-    width: '100%',
-    paddingVertical: 11,
-    borderRadius: 10,
+  markReadBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
+    gap: 4,
   },
-  customAlertPrimaryText: {
-    color: '#FFFFFF',
-    fontWeight: '800',
+  markReadText: {
     fontSize: 12.5,
-  },
-  customAlertSecondaryBtn: {
-    width: '100%',
-    paddingVertical: 11,
-    borderRadius: 10,
-    backgroundColor: '#F8FAFC',
-    borderWidth: 1,
-    borderColor: '#E2E8F0',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  customAlertSecondaryText: {
-    color: '#059669',
-    fontWeight: '800',
-    fontSize: 12.5,
-  },
-  customAlertCancelBtn: {
-    width: '100%',
-    paddingVertical: 6,
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginTop: 2,
-  },
-  customAlertCancelText: {
-    color: '#94A3B8',
     fontWeight: '700',
-    fontSize: 12,
+  },
+  notifItemCard: {
+    flexDirection: 'row',
+    alignItems: 'flex-start',
+    borderRadius: 16,
+    padding: 14,
+    marginBottom: 10,
+    borderWidth: 1,
+  },
+  notifItemUnread: {
+    backgroundColor: '#F0FDF4',
+    borderColor: '#DCFCE7',
+  },
+  notifItemRead: {
+    backgroundColor: '#FFFFFF',
+    borderColor: '#E2E8F0',
+  },
+  notifIconCircle: {
+    width: 44,
+    height: 44,
+    borderRadius: 22,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  notifTitle: {
+    fontSize: 14.5,
+    fontWeight: '600',
+    color: '#334155',
+    lineHeight: 20,
+  },
+  notifTitleUnread: {
+    fontWeight: '800',
+    color: '#0F172A',
+  },
+  unreadDot: {
+    width: 10,
+    height: 10,
+    borderRadius: 5,
+    backgroundColor: '#EF4444',
+    marginLeft: 6,
+    marginTop: 4,
+  },
+  notifMessage: {
+    fontSize: 13,
+    color: '#64748B',
+    marginTop: 4,
+    lineHeight: 18,
+  },
+  notifTime: {
+    fontSize: 11.5,
+    color: '#94A3B8',
+    fontWeight: '500',
+  },
+  emptyNotifBox: {
+    alignItems: 'center',
+    paddingVertical: 40,
+  },
+  emptyNotifText: {
+    fontSize: 14,
+    color: '#94A3B8',
+    fontWeight: '600',
+    marginTop: 10,
+  },
+
+  /* Alert Detail Modal */
+  alertOverlay: {
+    flex: 1,
+    backgroundColor: 'rgba(0, 0, 0, 0.55)',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingHorizontal: 24,
+  },
+  alertCard: {
+    width: '100%',
+    backgroundColor: '#FFFFFF',
+    borderRadius: 18,
+    overflow: 'hidden',
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.2,
+    shadowRadius: 10,
+    elevation: 8,
+  },
+  alertHeader: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    padding: 16,
+  },
+  alertTitle: {
+    fontSize: 16,
+    fontWeight: '800',
+    color: '#0F172A',
+    flex: 1,
+  },
+  alertBodyText: {
+    fontSize: 13.5,
+    color: '#334155',
+    lineHeight: 20,
+  },
+  alertFooter: {
+    padding: 14,
+    borderTopWidth: 1,
+    borderTopColor: '#F1F5F9',
+    alignItems: 'flex-end',
+  },
+  alertCloseBtn: {
+    paddingHorizontal: 24,
+    paddingVertical: 10,
+    borderRadius: 20,
   },
 });

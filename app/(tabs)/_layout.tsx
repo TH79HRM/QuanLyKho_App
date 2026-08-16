@@ -159,9 +159,9 @@ export default function TabLayout() {
         <Tabs.Screen
           name="reports"
           options={{
-            title: t('tabs.reports', 'Báo cáo'),
+            title: 'Tuyến bán hàng',
             tabBarIcon: ({ color, focused }) => (
-              <Ionicons name={focused ? 'bar-chart' : 'bar-chart-outline'} size={22} color={color} />
+              <Ionicons name={focused ? 'navigate' : 'navigate-outline'} size={22} color={color} />
             ),
           }}
         />
@@ -234,7 +234,7 @@ export default function TabLayout() {
               {/* QUẢN LÝ KINH DOANH */}
               {renderSectionHeader('QUẢN LÝ KINH DOANH')}
               {hasPermission('kpi:view') && renderItemRow('ribbon-outline', 'KPI & Hoa hồng', () => navigateTo('/customers'))}
-              {hasPermission('sales_route:view') && renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))}
+              {/* {hasPermission('sales_route:view') && renderItemRow('navigate-outline', 'Tuyến bán hàng & GPS', () => navigateTo('/sales-route'))} */}
               {hasPermission('leave:view_list') && renderItemRow('calendar-outline', 'Đơn nghỉ phép', () => navigateTo('/leave'))}
 
               {/* QUẢN LÝ KHO */}

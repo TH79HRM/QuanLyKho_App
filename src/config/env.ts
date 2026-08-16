@@ -5,7 +5,7 @@
  * Mỗi lần đổi .env, bạn chỉ cần chạy lại Expo bằng `npx expo start -c` (Clear Cache) là được.
  */
 
-export const API_URL: string = (process.env.EXPO_PUBLIC_API_URL || 'https://serverqlkhohcm.daututh79.com/api').trim();
+export const API_URL: string = (process.env.EXPO_PUBLIC_API_URL || 'http://localhost:5005/api').trim();
 
 // Giờ mở màn hình báo cáo giữa ngày (mặc định: 11h = 11)
 export const MID_DAY_REPORT_HOUR: number = Number(
