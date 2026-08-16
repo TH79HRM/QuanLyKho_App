@@ -67,6 +67,7 @@ export default function AttendanceScreen() {
   const [gpsText, setGpsText] = useState('Đang xác định vị trí...');
   const [gpsCoords, setGpsCoords] = useState('');
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [isCapturing, setIsCapturing] = useState(false);
   const [isPreviewVisible, setIsPreviewVisible] = useState(false);
   const [isGpsModalVisible, setIsGpsModalVisible] = useState(false);
   const [gpsProgress, setGpsProgress] = useState(0);
@@ -103,10 +104,12 @@ export default function AttendanceScreen() {
         return;
       }
 
+      setIsCapturing(true);
+
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
         allowsEditing: false,
-        quality: 0.5,
+        quality: 0.4,
         base64: true,
       });
 
@@ -120,6 +123,8 @@ export default function AttendanceScreen() {
     } catch (e) {
       console.log('Error picking image:', e);
       Alert.alert('Lỗi', 'Không thể mở máy ảnh.');
+    } finally {
+      setIsCapturing(false);
     }
   };
 
@@ -153,8 +158,9 @@ export default function AttendanceScreen() {
       if (res.data?.status === 'success') {
         const log = res.data.data;
         setTodayLog(log);
-        if (log?.checkInTime && !log?.checkOutTime && (user?.id || user?._id)) {
-          startLiveTracking(user.id || user._id);
+        const userId = user?.id;
+        if (log?.checkInTime && !log?.checkOutTime && userId) {
+          startLiveTracking(userId);
         }
       }
     } catch { } finally { setTodayLoading(false); }
@@ -264,8 +270,9 @@ export default function AttendanceScreen() {
           Toast.show({ type: 'success', text1: 'CHECK-IN THÀNH CÔNG!' });
           setCapturedPhoto(null);
           await fetchToday();
-          if (user?.id || user?._id) {
-            await startLiveTracking(user.id || user._id);
+          const userId = user?.id;
+          if (userId) {
+            await startLiveTracking(userId);
           }
         } else {
           Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
@@ -330,7 +337,8 @@ export default function AttendanceScreen() {
                 Toast.show({ type: 'success', text1: 'CHECK-OUT THÀNH CÔNG!' });
                 setCapturedPhoto(null);
                 await fetchToday();
-                stopLiveTracking(user?.id || user?._id);
+                const userId = user?.id;
+                if (userId) stopLiveTracking(userId);
               } else {
                 Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
               }
@@ -487,7 +495,9 @@ export default function AttendanceScreen() {
           <View style={S.photoRow}>
             <View style={{ flex: 1 }}>
               <BaseText style={S.photoDesc}>
-                {capturedPhoto || (hasIn && todayLog?.checkInImage)
+                {isCapturing
+                  ? 'Đang nén & xử lý ảnh minh chứng...'
+                  : capturedPhoto || (hasIn && todayLog?.checkInImage)
                   ? 'Đã chụp ảnh minh chứng thành công'
                   : 'Chụp ảnh cửa hàng hoặc địa điểm hiện tại'}
               </BaseText>
@@ -495,9 +505,12 @@ export default function AttendanceScreen() {
             <TouchableOpacity 
               style={[S.cameraBtn, { backgroundColor: colors.primary + '10', borderColor: colors.primary + '30' }]} 
               onPress={handleImagePress} 
+              disabled={isCapturing}
               activeOpacity={0.8}
             >
-              {capturedPhoto || (hasIn && todayLog?.checkInImage) ? (
+              {isCapturing ? (
+                <ActivityIndicator size="small" color={colors.primary} />
+              ) : capturedPhoto || (hasIn && todayLog?.checkInImage) ? (
                 <Image 
                   source={{ uri: capturedPhoto || getImageUrl(todayLog.checkInImage) }} 
                   style={S.capturedThumb} 

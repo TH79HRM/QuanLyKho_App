@@ -129,12 +129,12 @@ export default function DailyPlanScreen() {
   const [todayMidDayReport, setTodayMidDayReport] = useState<any>(null);
 
   // Form 1: Daily Plan fields
-  const [visitsTarget, setVisitsTarget] = useState('20');
-  const [newSkuTarget, setNewSkuTarget] = useState('2');
-  const [ordersTarget, setOrdersTarget] = useState('3');
-  const [newCustomersTarget, setNewCustomersTarget] = useState('1');
-  const [revenueTarget, setRevenueTarget] = useState('2000000');
-  const [salesTarget, setSalesTarget] = useState('2000000');
+  const [visitsTarget, setVisitsTarget] = useState('');
+  const [newSkuTarget, setNewSkuTarget] = useState('');
+  const [ordersTarget, setOrdersTarget] = useState('');
+  const [newCustomersTarget, setNewCustomersTarget] = useState('');
+  const [revenueTarget, setRevenueTarget] = useState('');
+  const [salesTarget, setSalesTarget] = useState('');
   const [notes, setNotes] = useState('');
 
   // Checklist tasks for Daily Plan
@@ -172,6 +172,38 @@ export default function DailyPlanScreen() {
   const [eodObstacles, setEodObstacles] = useState('');
   const [eodSuggestions, setEodSuggestions] = useState('');
   const [eodImages, setEodImages] = useState<string[]>([]);
+
+  // ─── Role Report Switcher & Auto-Detection (SR | SS | ASM) ───
+  // SS và ASM là 2 role riêng; tất cả các role còn lại (SR, SALES, PG, WAREHOUSE, ADMIN...) mặc định là SR
+  const getDetectedReportRole = (roleStr?: string): 'SR' | 'SS' | 'ASM' => {
+    if (!roleStr) return 'SR';
+    const normalized = String(roleStr).trim().toUpperCase();
+    if (normalized === 'SS') return 'SS';
+    if (normalized === 'ASM') return 'ASM';
+    return 'SR';
+  };
+
+  const detectedRole = getDetectedReportRole((user as any)?.role);
+  const [activeReportRole, setActiveReportRole] = useState<'SR' | 'SS' | 'ASM'>(detectedRole);
+
+  useEffect(() => {
+    setActiveReportRole(detectedRole);
+  }, [detectedRole]);
+
+  // Form 3.1: SS Report fields
+  const [ssStaffQuota, setSsStaffQuota] = useState('4/4');
+  const [ssNewOrders, setSsNewOrders] = useState('0');
+  const [ssFishSauceRevenue, setSsFishSauceRevenue] = useState('0');
+  const [ssCakeRevenue, setSsCakeRevenue] = useState('0');
+  const [ssDayRevenue, setSsDayRevenue] = useState('0');
+  const [ssAccumulatedRevenue, setSsAccumulatedRevenue] = useState('0');
+  const [ssAccumulatedTarget, setSsAccumulatedTarget] = useState('400000000');
+
+  // Form 3.2: ASM Report fields
+  const [asmActiveBranches, setAsmActiveBranches] = useState('4');
+  const [asmDayRevenue, setAsmDayRevenue] = useState('0');
+  const [asmAccumulatedRevenue, setAsmAccumulatedRevenue] = useState('0');
+  const [asmWorkPlan, setAsmWorkPlan] = useState('');
 
   // ─── Form 4: EOD Check-out / Timekeeping states ───
   const [showEodCheckout, setShowEodCheckout] = useState(false);
@@ -333,34 +365,22 @@ export default function DailyPlanScreen() {
           setMidSku(String(plan.newSkuTarget || '2'));
           setMidOrders(String(stats?.ordersActual || plan.ordersTarget || '0'));
           setMidCustomers(String(plan.newCustomersTarget || '1'));
-          setMidRevenuePlan(String(plan.revenueTarget || '2000000'));
+          setMidRevenuePlan(String(plan.revenueTarget || '0'));
           setMidSales(String(stats?.revenueActual ?? '0'));
 
           // Pre-fill live stats into EOD form by default (overridden if EOD report exists)
           setEodVisits(String(stats?.visitsActual || plan.visitsTarget || '0'));
           setEodOrders(String(stats?.ordersActual || plan.ordersTarget || '0'));
-          setEodRevenue(String(stats?.revenueActual || plan.salesTarget || '0'));
+          setEodRevenue(stats?.revenueActual ? String(stats.revenueActual) : '');
           setEodCollection(String(stats?.collectionActual || '0'));
         } else {
-          // Calculate default targets based on database routes
-          if (routesRes.data?.status === 'success' && user) {
-            const userId = user.id;
-            const myRoutes = routesRes.data.data?.routes?.filter(
-              (r: any) => r.salesId?._id === userId || r.salesId === userId
-            );
-            if (myRoutes && myRoutes.length > 0) {
-              const totalCustomers = myRoutes.reduce(
-                (acc: number, r: any) => acc + (r.customerIds?.length || 0),
-                0
-              );
-              if (totalCustomers > 0) {
-                setVisitsTarget(String(totalCustomers));
-                setOrdersTarget(String(Math.max(1, Math.round(totalCustomers * 0.7))));
-                setNewSkuTarget(String(Math.max(1, Math.round(totalCustomers * 0.1))));
-                setNewCustomersTarget(String(Math.max(1, Math.round(totalCustomers * 0.05))));
-              }
-            }
-          }
+          // Leave all targets empty for sales staff to enter manually
+          setVisitsTarget('');
+          setOrdersTarget('');
+          setNewSkuTarget('');
+          setNewCustomersTarget('');
+          setRevenueTarget('');
+          setSalesTarget('');
         }
       }
 
@@ -375,6 +395,15 @@ export default function DailyPlanScreen() {
         setTodayMidDayReport(report);
         if (report) {
           setShowMidDaySuccess(true);
+          setMidVisits(String(report.visitsActual || '0'));
+          setMidSku(String(report.newSkuActual || '0'));
+          setMidOrders(String(report.ordersActual || '0'));
+          setMidCustomers(String(report.newCustomersActual || '0'));
+          const savedSales = report.salesActual !== undefined && report.salesActual !== null
+            ? report.salesActual
+            : (report.revenueActual || 0);
+          setMidSales(String(savedSales));
+          if (report.notes) setMidNotes(report.notes);
         }
       }
 
@@ -383,6 +412,7 @@ export default function DailyPlanScreen() {
         const report = eodRes.data.data?.report;
         setTodayEndDayReport(report);
         if (report) {
+          // Standard fields
           setEodVisits(String(report.visitsActual || '0'));
           setEodOrders(String(report.ordersActual || '0'));
           setEodRevenue(String(report.revenueActual || '0'));
@@ -392,6 +422,21 @@ export default function DailyPlanScreen() {
           setEodObstacles(report.obstacles || '');
           setEodSuggestions(report.suggestions || '');
           setEodImages(report.images || []);
+
+          // SS fields
+          setSsStaffQuota(report.ssStaffQuota || '4/4');
+          setSsNewOrders(String(report.ssNewOrders || '0'));
+          setSsFishSauceRevenue(String(report.ssFishSauceRevenue || '0'));
+          setSsCakeRevenue(String(report.ssCakeRevenue || '0'));
+          setSsDayRevenue(String(report.revenueActual || '0'));
+          setSsAccumulatedRevenue(String(report.ssAccumulatedRevenue || '0'));
+          setSsAccumulatedTarget(String(report.ssAccumulatedTarget || '400000000'));
+
+          // ASM fields
+          setAsmActiveBranches(String(report.asmActiveBranches || '4'));
+          setAsmDayRevenue(String(report.revenueActual || '0'));
+          setAsmAccumulatedRevenue(String(report.asmAccumulatedRevenue || '0'));
+          setAsmWorkPlan(report.asmWorkPlan || '');
         }
       }
     } catch (e) {
@@ -467,7 +512,7 @@ export default function DailyPlanScreen() {
         newSkuActual: Number(midSku),
         ordersActual: Number(midOrders),
         newCustomersActual: Number(midCustomers),
-        revenueActual: Number(midRevenuePlan),
+        revenueActual: Number(midSales),
         salesActual: Number(midSales),
         notes: midNotes,
       });
@@ -549,24 +594,46 @@ export default function DailyPlanScreen() {
 
   /* ─── Submit End-of-Day Report (Screen 11) ─── */
   const handleSubmitEndDayReport = async () => {
-    if (!eodVisits.trim() || !eodOrders.trim() || !eodRevenue.trim() || !eodCollection.trim()) {
-      Alert.alert('Thiếu thông tin', 'Vui lòng nhập các thông tin số liệu cơ bản.');
-      return;
-    }
-
     try {
       setSubmitting(true);
-      const res = await api.post('/sales/end-day-report', {
-        visitsActual: Number(eodVisits),
-        ordersActual: Number(eodOrders),
-        revenueActual: Number(eodRevenue),
-        collectionActual: Number(eodCollection),
-        bestSkuInfo: eodBestSkuInfo,
-        stockInfo: eodStockInfo,
+      let payload: any = {
         obstacles: eodObstacles,
         suggestions: eodSuggestions,
-        images: eodImages
-      });
+        images: eodImages,
+      };
+
+      if (activeReportRole === 'SS') {
+        payload = {
+          ...payload,
+          ssStaffQuota,
+          ssNewOrders: Number(ssNewOrders),
+          ssFishSauceRevenue: Number(ssFishSauceRevenue),
+          ssCakeRevenue: Number(ssCakeRevenue),
+          revenueActual: Number(ssDayRevenue),
+          ssAccumulatedRevenue: Number(ssAccumulatedRevenue),
+          ssAccumulatedTarget: Number(ssAccumulatedTarget),
+        };
+      } else if (activeReportRole === 'ASM') {
+        payload = {
+          ...payload,
+          asmActiveBranches: asmActiveBranches,
+          revenueActual: Number(asmDayRevenue),
+          asmAccumulatedRevenue: Number(asmAccumulatedRevenue),
+          asmWorkPlan,
+        };
+      } else {
+        payload = {
+          ...payload,
+          visitsActual: Number(eodVisits),
+          ordersActual: Number(eodOrders),
+          revenueActual: Number(eodRevenue),
+          collectionActual: Number(eodCollection),
+          bestSkuInfo: eodBestSkuInfo,
+          stockInfo: eodStockInfo,
+        };
+      }
+
+      const res = await api.post('/sales/end-day-report', payload);
 
       if (res.data?.status === 'success') {
         Toast.show({ type: 'success', text1: 'Gửi báo cáo cuối ngày thành công!' });
@@ -695,7 +762,7 @@ export default function DailyPlanScreen() {
   // Tính số phút hiện tại từ đầu ngày để so sánh một cách chính xác
   const currentTotalMinutes = currentHour * 60 + currentMinute;
 
-  // Đã đến giờ mở báo cáo giữa ngày chưa? (ví dụ: >= 20h)
+  // Đã đến giờ mở báo cáo giữa ngày chưa? (Chờ đủ 11:00 AM mới mở)
   const isTimeForMidDay = currentHour >= MID_DAY_REPORT_HOUR;
 
   // Đã gửi báo cáo giữa ngày chưa?
@@ -828,7 +895,8 @@ export default function DailyPlanScreen() {
                 keyboardType="numeric"
                 value={visitsTarget}
                 onChangeText={setVisitsTarget}
-                placeholder="20"
+                placeholder="Nhập số điểm..."
+                placeholderTextColor="#94a3b8"
               />
             </View>
 
@@ -839,7 +907,8 @@ export default function DailyPlanScreen() {
                 keyboardType="numeric"
                 value={newSkuTarget}
                 onChangeText={setNewSkuTarget}
-                placeholder="2"
+                placeholder="Nhập số SKU..."
+                placeholderTextColor="#94a3b8"
               />
             </View>
 
@@ -850,7 +919,8 @@ export default function DailyPlanScreen() {
                 keyboardType="numeric"
                 value={ordersTarget}
                 onChangeText={setOrdersTarget}
-                placeholder="3"
+                placeholder="Nhập số đơn..."
+                placeholderTextColor="#94a3b8"
               />
             </View>
 
@@ -861,7 +931,8 @@ export default function DailyPlanScreen() {
                 keyboardType="numeric"
                 value={newCustomersTarget}
                 onChangeText={setNewCustomersTarget}
-                placeholder="1"
+                placeholder="Nhập số KH mới..."
+                placeholderTextColor="#94a3b8"
               />
             </View>
 
@@ -875,7 +946,8 @@ export default function DailyPlanScreen() {
                   handleCurrencyChange(val, setRevenueTarget);
                   handleCurrencyChange(val, setSalesTarget);
                 }}
-                placeholder="2.000.000"
+                placeholder="Nhập doanh số mục tiêu..."
+                placeholderTextColor="#94a3b8"
               />
             </View>
           </View>
@@ -1078,73 +1150,349 @@ export default function DailyPlanScreen() {
             </View>
           </View>
 
-          <View style={S.formBlock}>
-            <BaseText style={S.formBlockTitle}>Số liệu thực hiện trong ngày</BaseText>
+          {activeReportRole === 'SS' ? (
+            /* ════════════ FORM BÁO CÁO ROLE SS (Sales Supervisor) ════════════ */
+            <View style={S.formCard}>
+              <View style={S.cardHeaderRow}>
+                <View style={[S.cardHeaderIcon, { backgroundColor: colors.primary + '15' }]}>
+                  <Ionicons name="shield-checkmark" size={18} color={colors.primary} />
+                </View>
+                <BaseText style={S.cardHeaderTitle}>BÁO CÁO GIÁM SÁT (SS)</BaseText>
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Khách đã ghé:</BaseText>
-              <TextInput
-                style={[S.textInput, { backgroundColor: '#f1f5f9' }]}
-                keyboardType="numeric"
-                value={eodVisits}
-                onChangeText={setEodVisits}
-                placeholder="20"
-              />
-            </View>
+              {/* 1. Định Biên */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#eff6ff' }]}>
+                    <Ionicons name="people" size={15} color="#2563eb" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Định Biên ns</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInputText}
+                  value={ssStaffQuota}
+                  onChangeText={setSsStaffQuota}
+                  placeholder="4/4"
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Đơn hàng:</BaseText>
-              <TextInput
-                style={S.textInput}
-                keyboardType="numeric"
-                value={eodOrders}
-                onChangeText={setEodOrders}
-                placeholder="3"
-              />
-            </View>
+              {/* 2. ĐH Mở mới */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#f0fdf4' }]}>
+                    <Ionicons name="cart" size={15} color="#16a34a" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>ĐH Mở mới</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInput}
+                  keyboardType="numeric"
+                  value={ssNewOrders}
+                  onChangeText={setSsNewOrders}
+                  placeholder="0"
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Doanh số thực tế:</BaseText>
-              <TextInput
-                style={S.textInput}
-                keyboardType="numeric"
-                value={formatVNDNoSuffix(eodRevenue)}
-                onChangeText={(val) => handleCurrencyChange(val, setEodRevenue)}
-                placeholder="2.000.000"
-              />
-            </View>
+              {/* 3. Doanh số Nước Mắm */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#fff7ed' }]}>
+                    <Ionicons name="wine" size={15} color="#ea580c" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Doanh số Nước Mắm</BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(ssFishSauceRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setSsFishSauceRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>SKU bán chạy:</BaseText>
-              <TextInput
-                style={S.textInput}
-                value={eodBestSkuInfo}
-                onChangeText={setEodBestSkuInfo}
-                placeholder="Nhập thông tin SKU..."
-              />
-            </View>
+              {/* 4. Doanh số Bánh */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#fdf4ff' }]}>
+                    <Ionicons name="fast-food" size={15} color="#c026d3" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Doanh số Bánh</BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(ssCakeRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setSsCakeRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Thu tiền:</BaseText>
-              <TextInput
-                style={S.textInput}
-                keyboardType="numeric"
-                value={formatVNDNoSuffix(eodCollection)}
-                onChangeText={(val) => handleCurrencyChange(val, setEodCollection)}
-                placeholder="2.000.000"
-              />
-            </View>
+              {/* 5. Doanh số Ngày */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: colors.primary + '15' }]}>
+                    <Ionicons name="trending-up" size={15} color={colors.primary} />
+                  </View>
+                  <BaseText style={[S.fieldLabelText, { color: colors.primary, fontWeight: '700' }]}>
+                    Doanh số Ngày
+                  </BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(ssDayRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setSsDayRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
 
-            <View style={S.inputRow}>
-              <BaseText style={S.inputLabel}>Tồn kho:</BaseText>
-              <TextInput
-                style={S.textInput}
-                value={eodStockInfo}
-                onChangeText={setEodStockInfo}
-                placeholder="Nhập thông tin tồn hàng..."
-              />
+              {/* 6. Doanh số Lũy Kế */}
+              <View style={[S.fieldItemRow, { borderBottomWidth: 0 }]}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#f0f9ff' }]}>
+                    <Ionicons name="stats-chart" size={15} color="#0284c7" />
+                  </View>
+                  <View style={{ flex: 1, flexShrink: 1 }}>
+                    <BaseText style={S.fieldLabelText}>Doanh số Lũy Kế</BaseText>
+                    <BaseText style={S.fieldSubNote}>
+                      Thực hiện:{' '}
+                      {Number(ssAccumulatedTarget) > 0
+                        ? ((Number(ssAccumulatedRevenue) / Number(ssAccumulatedTarget)) * 100).toFixed(1)
+                        : '0'}
+                      %
+                    </BaseText>
+                  </View>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(ssAccumulatedRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setSsAccumulatedRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
             </View>
-          </View>
+          ) : activeReportRole === 'ASM' ? (
+            /* ════════════ FORM BÁO CÁO ROLE ASM (Area Sales Manager) ════════════ */
+            <View style={S.formCard}>
+              <View style={S.cardHeaderRow}>
+                <View style={[S.cardHeaderIcon, { backgroundColor: colors.primary + '15' }]}>
+                  <Ionicons name="briefcase" size={18} color={colors.primary} />
+                </View>
+                <BaseText style={S.cardHeaderTitle}>BÁO CÁO THỰC HIỆN ASM</BaseText>
+              </View>
+
+              {/* 1. Chi nhánh hoạt động */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#eff6ff' }]}>
+                    <Ionicons name="business" size={15} color="#2563eb" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Chi nhánh hoạt động</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInputText}
+                  value={asmActiveBranches}
+                  onChangeText={setAsmActiveBranches}
+                  placeholder="Nhập tên / số CN..."
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
+
+              {/* 2. DS Ngày */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: colors.primary + '15' }]}>
+                    <Ionicons name="trending-up" size={15} color={colors.primary} />
+                  </View>
+                  <BaseText style={[S.fieldLabelText, { color: colors.primary, fontWeight: '700' }]}>
+                    DS Ngày
+                  </BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(asmDayRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setAsmDayRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
+
+              {/* 3. DS Lũy Kế */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#f0f9ff' }]}>
+                    <Ionicons name="stats-chart" size={15} color="#0284c7" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>DS Lũy Kế</BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(asmAccumulatedRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setAsmAccumulatedRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
+
+              {/* 4. Kế Hoạch Làm Việc (KHLV) */}
+              <View style={{ marginTop: 14, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#f1f5f9' }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginBottom: 8 }}>
+                  <Ionicons name="document-text" size={16} color={colors.primary} />
+                  <BaseText style={[S.fieldLabelText, { fontWeight: '700', color: colors.primary }]}>
+                    Kế Hoạch Làm Việc (KHLV):
+                  </BaseText>
+                </View>
+                <TextInput
+                  style={[S.notesInput, { height: 95, backgroundColor: '#f8fafc', borderRadius: 10, borderWidth: 1, borderColor: '#cbd5e1', padding: 10, fontSize: 13 }]}
+                  multiline
+                  numberOfLines={4}
+                  value={asmWorkPlan}
+                  onChangeText={setAsmWorkPlan}
+                  placeholder="Nhập kế hoạch làm việc (KHLV)...&#10;VD: Di chuyển Công ty họp, rà soát tiến độ..."
+                  textAlignVertical="top"
+                />
+              </View>
+            </View>
+          ) : (
+            /* ════════════ FORM BÁO CÁO ROLE SR (NVKD / Thị trường) ════════════ */
+            <View style={S.formCard}>
+              <View style={S.cardHeaderRow}>
+                <View style={[S.cardHeaderIcon, { backgroundColor: colors.primary + '15' }]}>
+                  <Ionicons name="stats-chart" size={18} color={colors.primary} />
+                </View>
+                <BaseText style={S.cardHeaderTitle}>SỐ LIỆU THỰC HIỆN TRONG NGÀY</BaseText>
+              </View>
+
+              {/* Field 1: Khách đã ghé */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#eff6ff' }]}>
+                    <Ionicons name="people" size={16} color="#2563eb" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Khách đã ghé</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInput}
+                  keyboardType="numeric"
+                  value={eodVisits}
+                  onChangeText={setEodVisits}
+                  placeholder="0"
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
+
+              {/* Field 2: Đơn hàng */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#f0fdf4' }]}>
+                    <Ionicons name="receipt" size={16} color="#16a34a" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Đơn hàng</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInput}
+                  keyboardType="numeric"
+                  value={eodOrders}
+                  onChangeText={setEodOrders}
+                  placeholder="0"
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
+
+              {/* Field 3: Doanh số bán trong ngày */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: colors.primary + '15' }]}>
+                    <Ionicons name="trending-up" size={16} color={colors.primary} />
+                  </View>
+                  <View style={{ flex: 1 }}>
+                    <BaseText style={[S.fieldLabelText, { color: colors.primary, fontWeight: '700' }]}>
+                      Doanh số trong ngày
+                    </BaseText>
+                    <BaseText style={S.fieldSubNote}>
+                      (Tính từ đầu ngày tới cuối ngày)
+                    </BaseText>
+                  </View>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(eodRevenue)}
+                    onChangeText={(val) => handleCurrencyChange(val, setEodRevenue)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
+
+              {/* Field 4: SKU bán chạy */}
+              <View style={S.fieldItemRow}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#faf5ff' }]}>
+                    <Ionicons name="pricetag" size={16} color="#9333ea" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>SKU bán chạy</BaseText>
+                </View>
+                <TextInput
+                  style={S.modernInputText}
+                  value={eodBestSkuInfo}
+                  onChangeText={setEodBestSkuInfo}
+                  placeholder="Nhập mã SKU..."
+                  placeholderTextColor="#94a3b8"
+                />
+              </View>
+
+              {/* Field 5: Thu tiền */}
+              <View style={[S.fieldItemRow, { borderBottomWidth: 0 }]}>
+                <View style={S.fieldLabelGroup}>
+                  <View style={[S.fieldIconBadge, { backgroundColor: '#fff7ed' }]}>
+                    <Ionicons name="wallet" size={16} color="#ea580c" />
+                  </View>
+                  <BaseText style={S.fieldLabelText}>Thu tiền</BaseText>
+                </View>
+                <View style={S.currencyInputWrapper}>
+                  <TextInput
+                    style={S.currencyInputText}
+                    keyboardType="numeric"
+                    value={formatVNDNoSuffix(eodCollection)}
+                    onChangeText={(val) => handleCurrencyChange(val, setEodCollection)}
+                    placeholder="0"
+                    placeholderTextColor="#94a3b8"
+                  />
+                  <BaseText style={S.currencySuffix}>đ</BaseText>
+                </View>
+              </View>
+            </View>
+          )}
 
           <View style={S.notesBlock}>
             <View style={{ flexDirection: 'row', justifyContent: 'space-between', alignItems: 'center' }}>
@@ -1628,7 +1976,6 @@ export default function DailyPlanScreen() {
                       <BaseText style={{ fontSize: 12, color: '#334155' }}>• Doanh thu thực tế: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayEndDayReport.revenueActual || 0)}</BaseText></BaseText>
                       <BaseText style={{ fontSize: 12, color: '#334155' }}>• Thu tiền thực tế: <BaseText style={{ fontWeight: '700' }}>{formatVND(todayEndDayReport.collectionActual || 0)}</BaseText></BaseText>
                       <BaseText style={{ fontSize: 12, color: '#334155' }}>• SKU bán chạy: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.bestSkuInfo || 'N/A'}</BaseText></BaseText>
-                      <BaseText style={{ fontSize: 12, color: '#334155' }}>• Tồn kho: <BaseText style={{ fontWeight: '700' }}>{todayEndDayReport.stockInfo || 'N/A'}</BaseText></BaseText>
                       {todayEndDayReport.obstacles ? (
                         <BaseText style={{ fontSize: 12, color: '#dc3545', marginTop: 4 }}>• Khó khăn: {todayEndDayReport.obstacles}</BaseText>
                       ) : null}
@@ -1753,46 +2100,7 @@ export default function DailyPlanScreen() {
             <Ionicons name="checkmark-circle" size={24} color={colors.primary} />
           </View>
 
-          {/* ── Stats indicators grid: Khách đã ghé, Đơn hàng, Doanh thu, Thu tiền ── */}
-          <View style={S.statsGrid}>
-            {/* Box 1: Khách đã ghé */}
-            <View style={S.statsBox}>
-              <View style={S.statsBoxHeader}>
-                <Ionicons name="people" size={20} color="#64748b" />
-                <BaseText style={S.statsBoxLabel}>Khách đã ghé</BaseText>
-              </View>
-              <BaseText style={S.statsBoxValue}>
-                {todayStats.visitsActual} / <BaseText style={{ color: '#64748b' }}>{todayPlan.visitsTarget}</BaseText>
-              </BaseText>
-            </View>
 
-            {/* Box 2: Đơn hàng */}
-            <View style={S.statsBox}>
-              <View style={S.statsBoxHeader}>
-                <Ionicons name="receipt" size={20} color="#64748b" />
-                <BaseText style={S.statsBoxLabel}>Đơn hàng</BaseText>
-              </View>
-              <BaseText style={S.statsBoxValue}>{todayStats.ordersActual}</BaseText>
-            </View>
-
-            {/* Box 3: Doanh thu */}
-            <View style={S.statsBox}>
-              <View style={S.statsBoxHeader}>
-                <Ionicons name="trending-up" size={20} color="#64748b" />
-                <BaseText style={S.statsBoxLabel}>Doanh thu</BaseText>
-              </View>
-              <BaseText style={S.statsBoxValueSmall}>{formatVND(todayStats.revenueActual || 0)}</BaseText>
-            </View>
-
-            {/* Box 4: Thu tiền */}
-            <View style={S.statsBox}>
-              <View style={S.statsBoxHeader}>
-                <Ionicons name="cash" size={20} color="#64748b" />
-                <BaseText style={S.statsBoxLabel}>Thu tiền</BaseText>
-              </View>
-              <BaseText style={S.statsBoxValueSmall}>{formatVND(todayStats.collectionActual || 0)}</BaseText>
-            </View>
-          </View>
 
           {/* ════ CONDITIONAL SECTIONS ════ */}
 
@@ -2245,6 +2553,157 @@ const S = StyleSheet.create({
     fontWeight: '700',
     color: '#0f172a',
     textAlign: 'right',
+  },
+
+  roleSelectorRow: {
+    flexDirection: 'row',
+    backgroundColor: '#f1f5f9',
+    borderRadius: 12,
+    padding: 4,
+    marginBottom: 16,
+    gap: 4,
+  },
+  roleTabBtn: {
+    flex: 1,
+    paddingVertical: 8,
+    alignItems: 'center',
+    justifyContent: 'center',
+    borderRadius: 8,
+  },
+  roleTabText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#64748b',
+  },
+
+  /* ─── Premium Form Card Styles ─── */
+  formCard: {
+    backgroundColor: '#ffffff',
+    borderRadius: 16,
+    borderWidth: 1,
+    borderColor: '#e2e8f0',
+    padding: 16,
+    marginBottom: 20,
+    shadowColor: '#0f172a',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.04,
+    shadowRadius: 10,
+    elevation: 2,
+  },
+  cardHeaderRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 10,
+    paddingBottom: 12,
+    marginBottom: 8,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+  },
+  cardHeaderIcon: {
+    width: 32,
+    height: 32,
+    borderRadius: 10,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  cardHeaderTitle: {
+    fontSize: 13.5,
+    fontWeight: '800',
+    color: '#0f172a',
+    letterSpacing: 0.5,
+  },
+  fieldItemRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'space-between',
+    paddingVertical: 10,
+    borderBottomWidth: 1,
+    borderBottomColor: '#f1f5f9',
+    gap: 6,
+  },
+  fieldLabelGroup: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: 6,
+    flex: 1,
+    flexShrink: 1,
+    paddingRight: 2,
+  },
+  fieldIconBadge: {
+    width: 28,
+    height: 28,
+    borderRadius: 7,
+    alignItems: 'center',
+    justifyContent: 'center',
+    flexShrink: 0,
+  },
+  fieldLabelText: {
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#334155',
+    flexShrink: 1,
+    lineHeight: 17,
+  },
+  fieldSubNote: {
+    fontSize: 10,
+    color: '#64748b',
+    fontWeight: '500',
+    marginTop: 1,
+  },
+  modernInput: {
+    width: 110,
+    height: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 8,
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f172a',
+    textAlign: 'right',
+    flexShrink: 0,
+  },
+  modernInputText: {
+    width: 110,
+    height: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 8,
+    fontSize: 12.5,
+    fontWeight: '600',
+    color: '#0f172a',
+    textAlign: 'right',
+    flexShrink: 0,
+  },
+  currencyInputWrapper: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    width: 115,
+    height: 38,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: '#cbd5e1',
+    backgroundColor: '#f8fafc',
+    paddingHorizontal: 6,
+    flexShrink: 0,
+  },
+  currencyInputText: {
+    flex: 1,
+    height: '100%',
+    fontSize: 13,
+    fontWeight: '700',
+    color: '#0f172a',
+    textAlign: 'right',
+    paddingVertical: 0,
+  },
+  currencySuffix: {
+    fontSize: 12,
+    fontWeight: '700',
+    color: '#64748b',
+    marginLeft: 2,
   },
 
   checklistBlock: {
