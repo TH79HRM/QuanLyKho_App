@@ -391,7 +391,7 @@ export default function DailyPlanScreen() {
 
       // 3. Process Mid-day Report
       if (midDayRes.data?.status === 'success') {
-        const report = midDayRes.data.data?.report;
+        const report = midDayRes.data.data?.report || (midDayRes.data?.data?._id ? midDayRes.data.data : null);
         setTodayMidDayReport(report);
         if (report) {
           setShowMidDaySuccess(true);
@@ -409,7 +409,7 @@ export default function DailyPlanScreen() {
 
       // 4. Process End-of-Day Report
       if (eodRes.data?.status === 'success') {
-        const report = eodRes.data.data?.report;
+        const report = eodRes.data.data?.report || (eodRes.data?.data?._id ? eodRes.data.data : null);
         setTodayEndDayReport(report);
         if (report) {
           // Standard fields
@@ -677,6 +677,13 @@ export default function DailyPlanScreen() {
   };
 
   const handleExecuteCheckout = async () => {
+    const curHour = new Date().getHours();
+    const curMin = new Date().getMinutes();
+    if (curHour > 18 || (curHour === 18 && curMin > 0)) {
+      Alert.alert('Khóa điểm danh ra', 'Đã quá 18:00! Hệ thống đã khóa tính năng Điểm danh ra cho ngày làm việc hôm nay. Vui lòng liên hệ Quản lý/Admin để hỗ trợ.');
+      return;
+    }
+
     if (!checkoutImage) {
       Alert.alert('Thiếu ảnh minh chứng', 'Vui lòng chụp ảnh minh chứng trước khi điểm danh ra!');
       return;
