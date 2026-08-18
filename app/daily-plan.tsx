@@ -825,17 +825,19 @@ export default function DailyPlanScreen() {
           <Ionicons name="arrow-back" size={22} color="#FFFFFF" />
         </TouchableOpacity>
         <BaseText style={S.navTitle}>
-          {showEodForm
-            ? 'Báo cáo cuối ngày'
-            : showEodCheckout
-              ? 'Điểm danh cuối ngày'
-              : todayLog?.checkOutTime
-                ? 'Hoàn thành ngày'
-                : todayEndDayReport
-                  ? 'Báo cáo cuối ngày'
-                  : todayPlan
-                    ? (isTimeForMidDay && !isMidDaySubmitted && showMidDayForm ? 'Báo cáo nửa ngày' : 'Trong ca làm việc')
-                    : 'Kế hoạch đầu ngày'}
+          {!todayPlan
+            ? 'Kế hoạch đầu ngày'
+            : showEodForm
+              ? 'Báo cáo cuối ngày'
+              : showEodCheckout
+                ? 'Điểm danh cuối ngày'
+                : todayLog?.checkOutTime
+                  ? 'Hoàn thành ngày'
+                  : todayEndDayReport
+                    ? 'Báo cáo cuối ngày'
+                    : showMidDayForm
+                      ? 'Báo cáo giữa ngày'
+                      : 'Trong ca làm việc'}
         </BaseText>
         <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
           <Ionicons name="home-outline" size={20} color="#FFFFFF" />
@@ -1867,15 +1869,21 @@ export default function DailyPlanScreen() {
                 </View>
               </View>
 
-              {/* Step 3: Báo cáo giữa ngày ✅ */}
+              {/* Step 3: Báo cáo giữa ngày */}
               <View style={S.timelineStep}>
                 <View style={S.timelineIndicator}>
-                  <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-                  <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                  <Ionicons
+                    name={todayMidDayReport ? "checkmark-circle" : "time-outline"}
+                    size={20}
+                    color={todayMidDayReport ? colors.primary : "#cbd5e1"}
+                  />
+                  <View style={[S.timelineLine, { backgroundColor: todayMidDayReport ? colors.primary : "#cbd5e1" }]} />
                 </View>
                 <View style={S.timelineContent}>
-                  <BaseText style={S.stepTitle}>Báo cáo giữa ngày</BaseText>
-                  <BaseText style={S.stepTime}>{getFormattedTime(todayMidDayReport?.submittedAt)}</BaseText>
+                  <BaseText style={[S.stepTitle, !todayMidDayReport && { color: '#64748b' }]}>Báo cáo giữa ngày</BaseText>
+                  <BaseText style={[S.stepTime, !todayMidDayReport && { color: '#94a3b8' }]}>
+                    {todayMidDayReport?.submittedAt ? getFormattedTime(todayMidDayReport.submittedAt) : 'Chưa báo cáo'}
+                  </BaseText>
                 </View>
               </View>
 
@@ -2044,15 +2052,21 @@ export default function DailyPlanScreen() {
               </View>
             </View>
 
-            {/* Step 3: Báo cáo giữa ngày ✅ */}
+            {/* Step 3: Báo cáo giữa ngày */}
             <View style={S.timelineStep}>
               <View style={S.timelineIndicator}>
-                <Ionicons name="checkmark-circle" size={20} color={colors.primary} />
-                <View style={[S.timelineLine, { backgroundColor: colors.primary }]} />
+                <Ionicons
+                  name={todayMidDayReport ? "checkmark-circle" : "time-outline"}
+                  size={20}
+                  color={todayMidDayReport ? colors.primary : "#cbd5e1"}
+                />
+                <View style={[S.timelineLine, { backgroundColor: todayMidDayReport ? colors.primary : "#cbd5e1" }]} />
               </View>
               <View style={S.timelineContent}>
-                <BaseText style={S.stepTitle}>Báo cáo giữa ngày</BaseText>
-                <BaseText style={S.stepTime}>{getFormattedTime(todayMidDayReport?.submittedAt)}</BaseText>
+                <BaseText style={[S.stepTitle, !todayMidDayReport && { color: '#64748b' }]}>Báo cáo giữa ngày</BaseText>
+                <BaseText style={[S.stepTime, !todayMidDayReport && { color: '#94a3b8' }]}>
+                  {todayMidDayReport?.submittedAt ? getFormattedTime(todayMidDayReport.submittedAt) : 'Chưa báo cáo'}
+                </BaseText>
               </View>
             </View>
 
@@ -2113,8 +2127,8 @@ export default function DailyPlanScreen() {
 
           {!isMidDaySubmitted && !isTimeForMidDay ? (
             /* ──────────────────────────────────────────────────────
-               SCREEN 7: Trước giờ báo cáo giữa ngày (LOCKED)
-               Hiển thị đồng hồ Lottie + nút CHƯA ĐẾN GIỜ
+               SCREEN 7: Trước giờ báo cáo giữa ngày (KHÓA TRƯỚC 11:00 AM)
+               Hiển thị đồng hồ Lottie + nút CHƯA ĐẾN GIỜ (disabled)
             ────────────────────────────────────────────────────── */
             <View style={S.lockWrapper}>
               <LottieView
@@ -2131,7 +2145,7 @@ export default function DailyPlanScreen() {
                 disabled={true}
                 activeOpacity={1}
               >
-                <BaseText style={[S.actionBtnText, { color: '#94a3b8', fontWeight: '700' }]}>CHƯA ĐẾN GIỜ</BaseText>
+                <BaseText style={[S.actionBtnText, { color: '#94a3b8', fontWeight: '700' }]}>CHƯA ĐẾN GIỜ (MỞ LÚC 11:00 AM)</BaseText>
               </TouchableOpacity>
             </View>
 
@@ -2235,17 +2249,27 @@ export default function DailyPlanScreen() {
             ) : (
               /* ══ SCREEN 10: Afternoon Dashboard – sau khi ấn TIẾP TỤC hoặc reload trang ══ */
               <>
-                {/* Cảnh báo màu đỏ khi đã đến giờ EOD warning */}
-                {isAfterEodWarning && (
+                {/* Cảnh báo màu đỏ từ 17h30 nếu chưa gửi báo cáo cuối ngày */}
+                {isAfterEodWarning && !todayEndDayReport && (
                   <View style={S.eodWarningBanner}>
-                    <Ionicons name="warning" size={22} color="#dc2626" />
+                    <Ionicons name="warning" size={24} color="#dc2626" />
                     <View style={{ flex: 1, marginLeft: 10 }}>
-                      <BaseText style={S.eodWarningTitle}>{formatHourMinute(EOD_WARNING_HOUR, EOD_WARNING_MINUTE)}</BaseText>
+                      <BaseText style={S.eodWarningTitle}>17:30 PM - CẢNH BÁO BÁO CÁO CUỐI NGÀY</BaseText>
                       <BaseText style={S.eodWarningBody}>
-                        Bạn chưa gửi báo cáo cuối ngày!{'\n'}Vui lòng hoàn thành báo cáo.
+                        Bạn chưa gửi báo cáo cuối ngày!{'\n'}Vui lòng hoàn thành báo cáo trước 18:00.
                       </BaseText>
                     </View>
                   </View>
+                )}
+
+                {!isMidDaySubmitted && (
+                  <TouchableOpacity
+                    style={[S.actionBtn, { backgroundColor: '#0284c7', marginTop: 16 }]}
+                    onPress={() => setShowMidDayForm(true)}
+                    activeOpacity={0.8}
+                  >
+                    <BaseText style={S.actionBtnText}>BÁO CÁO GIỮA NGÀY</BaseText>
+                  </TouchableOpacity>
                 )}
 
                 {/* Nút BÁO CÁO CUỐI NGÀY */}
@@ -2254,7 +2278,7 @@ export default function DailyPlanScreen() {
                     S.actionBtn,
                     {
                       backgroundColor: isAfterEodDeadline ? '#e2e8f0' : colors.primary,
-                      marginTop: isAfterEodWarning ? 16 : 24,
+                      marginTop: isMidDaySubmitted ? (isAfterEodWarning ? 16 : 24) : 12,
                     },
                   ]}
                   onPress={() => {

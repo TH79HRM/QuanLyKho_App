@@ -1,4 +1,4 @@
-import React, { useState, useEffect, useCallback } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -12,12 +12,13 @@ import {
   Modal,
   Animated,
   Easing,
+  Pressable,
+  Linking,
 } from 'react-native';
 import { Ionicons } from '@expo/vector-icons';
 import { useRouter } from 'expo-router';
 import Toast from 'react-native-toast-message';
 import * as ImagePicker from 'expo-image-picker';
-
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import BaseText from '../../components/ui/BaseText';
 import { useTheme } from '../../hooks/useTheme';
@@ -26,14 +27,15 @@ import { getRoleLabel } from '../../utils/roleHelper';
 import api from '../../services/api';
 import { API_URL } from '../../src/config/env';
 import { startLiveTracking, stopLiveTracking } from '../../services/locationTracking';
+import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
+import { useAppPermissions } from '../../hooks/useAppPermissions';
 
-// Dynamic import – works even before native rebuild
 let Location: typeof import('expo-location') | null = null;
 try { Location = require('expo-location'); } catch { /* no native yet */ }
 
 const getImageUrl = (imagePath: string) => {
   if (!imagePath) return '';
-  if (imagePath.startsWith('http://') || imagePath.startsWith('https://') || imagePath.startsWith('data:')) {
+  if (imagePath.startsWith('http') || imagePath.startsWith('https') || imagePath.startsWith('data:')) {
     return imagePath;
   }
   const cleanBase = API_URL.replace(/\/api\/?$/, '');
@@ -42,11 +44,29 @@ const getImageUrl = (imagePath: string) => {
 };
 
 const pad2 = (n: number) => String(n).padStart(2, '0');
+const { width: SW } = Dimensions.get('window');
 
-const { width } = Dimensions.get('window');
-
-import NoPermissionGuard from '../../components/ui/NoPermissionGuard';
-import { useAppPermissions } from '../../hooks/useAppPermissions';
+// ─── Brand palette (enterprise HRM green) ─────────────────────────────────
+const BRAND = {
+  primary: '#0F5D2A',
+  primaryDeep: '#084A20',
+  primarySoft: '#126B32',
+  primarySurface: '#EAF5EE',
+  primarySurfaceAlt: '#D8EBDD',
+  bg: '#F7F9F8',
+  surface: '#FFFFFF',
+  border: '#DDE7E0',
+  borderSoft: '#E8EFEA',
+  textPrimary: '#142018',
+  textSecondary: '#66756B',
+  textTertiary: '#9BA8A1',
+  success: '#0F5D2A',
+  warning: '#B7791F',
+  danger: '#B43A3A',
+  successSurface: '#EAF5EE',
+  warningSurface: '#FDF6E3',
+  dangerSurface: '#FBECEC',
+};
 
 export default function AttendanceScreen() {
   const { colors } = useTheme();
@@ -54,33 +74,31 @@ export default function AttendanceScreen() {
   const router = useRouter();
   const insets = useSafeAreaInsets();
   const { hasPermission, loadingPermissions } = useAppPermissions();
+  const primary = BRAND.primary;
 
-
-  /* ─── Clock ─── */
+  // ── Live clock ──────────────────────────────────────────────────────────
   const [now, setNow] = useState(new Date());
   useEffect(() => {
     const id = setInterval(() => setNow(new Date()), 1000);
     return () => clearInterval(id);
   }, []);
 
-  /* ─── GPS & Proof Photo ─── */
-  const [gpsText, setGpsText] = useState('Đang xác định vị trí...');
+  // ── GPS ─────────────────────────────────────────────────────────────────
+  const [gpsText, setGpsText] = useState('Đang xác định vị trí…');
   const [gpsCoords, setGpsCoords] = useState('');
-  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
-  const [isCapturing, setIsCapturing] = useState(false);
-  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
-  const [isGpsModalVisible, setIsGpsModalVisible] = useState(false);
-  const [gpsProgress, setGpsProgress] = useState(0);
+  const [gpsAccuracy, setGpsAccuracy] = useState<number | null>(null);
+  const [gpsLoading, setGpsLoading] = useState(true);
 
   const fetchLocation = useCallback(async () => {
-    if (!Location) { setGpsText('GPS chưa khả dụng (cần rebuild)'); return; }
+    if (!Location) { setGpsText('GPS chưa khả dụng'); setGpsLoading(false); return; }
+    setGpsLoading(true);
     try {
       const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') { setGpsText('Chưa cấp quyền GPS'); return; }
+      if (status !== 'granted') { setGpsText('Chưa cấp quyền vị trí'); setGpsLoading(false); return; }
       const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.Balanced });
-      const { latitude, longitude } = loc.coords;
+      const { latitude, longitude, accuracy } = loc.coords;
+      setGpsAccuracy(accuracy);
       setGpsCoords(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
-
       try {
         const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
         if (geo) {
@@ -91,502 +109,619 @@ export default function AttendanceScreen() {
           setGpsText(parts.join(', ') || `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`);
         }
       } catch { setGpsText(`${latitude.toFixed(5)}, ${longitude.toFixed(5)}`); }
-    } catch { setGpsText('Không lấy được GPS'); }
+    } catch { setGpsText('Không lấy được vị trí'); }
+    finally { setGpsLoading(false); }
   }, []);
 
   useEffect(() => { fetchLocation(); }, []);
 
+  // ── Photo proof ─────────────────────────────────────────────────────────
+  const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
+  const [isCapturing, setIsCapturing] = useState(false);
+  const [isPreviewVisible, setIsPreviewVisible] = useState(false);
+
   const handleCapturePhoto = async () => {
     try {
-      const { status: cameraStatus } = await ImagePicker.requestCameraPermissionsAsync();
-      if (cameraStatus !== 'granted') {
-        Alert.alert('Quyền máy ảnh', 'Ứng dụng cần quyền truy cập máy ảnh để chụp ảnh minh chứng chấm công.');
+      const { status } = await ImagePicker.requestCameraPermissionsAsync();
+      if (status !== 'granted') {
+        Alert.alert('Quyền máy ảnh', 'Cần quyền camera để chụp ảnh xác minh.');
         return;
       }
-
       setIsCapturing(true);
-
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ImagePicker.MediaTypeOptions.Images,
-        allowsEditing: false,
-        quality: 0.4,
-        base64: true,
+        allowsEditing: false, quality: 0.4, base64: true,
       });
-
-      if (!result.canceled && result.assets && result.assets.length > 0) {
-        const base64Data = result.assets[0].base64;
-        if (base64Data) {
-          setCapturedPhoto(`data:image/jpeg;base64,${base64Data}`);
-          Toast.show({ type: 'success', text1: 'Đã chụp ảnh minh chứng!' });
-        }
+      if (!result.canceled && result.assets?.[0]?.base64) {
+        setCapturedPhoto(`data:image/jpeg;base64,${result.assets[0].base64}`);
+        Toast.show({ type: 'success', text1: 'Đã chụp ảnh xác minh!' });
       }
-    } catch (e) {
-      console.log('Error picking image:', e);
-      Alert.alert('Lỗi', 'Không thể mở máy ảnh.');
-    } finally {
-      setIsCapturing(false);
-    }
+    } catch { Alert.alert('Lỗi', 'Không thể mở máy ảnh.'); }
+    finally { setIsCapturing(false); }
   };
 
   const handleImagePress = () => {
     const hasImg = capturedPhoto || (hasIn && todayLog?.checkInImage);
-    if (!hasImg) {
-      handleCapturePhoto();
-      return;
-    }
-
-    if (hasIn) {
-      setIsPreviewVisible(true);
-    } else {
-      Alert.alert('Ảnh minh chứng', 'Chọn hành động bạn muốn thực hiện', [
-        { text: 'Xem ảnh phóng to', onPress: () => setIsPreviewVisible(true) },
-        { text: 'Chụp ảnh mới', onPress: handleCapturePhoto },
-        { text: 'Hủy', style: 'cancel' }
-      ]);
-    }
+    if (!hasImg) { handleCapturePhoto(); return; }
+    if (hasIn) setIsPreviewVisible(true);
+    else Alert.alert('Ảnh xác minh', 'Chọn hành động', [
+      { text: 'Xem phóng to', onPress: () => setIsPreviewVisible(true) },
+      { text: 'Chụp lại', onPress: handleCapturePhoto },
+      { text: 'Hủy', style: 'cancel' }
+    ]);
   };
 
-  /* ─── Today log ─── */
+  // ── Today log ───────────────────────────────────────────────────────────
   const [todayLog, setTodayLog] = useState<any>(null);
-  const [todayLoading, setTodayLoading] = useState(true);
   const [refreshing, setRefreshing] = useState(false);
 
   const fetchToday = async () => {
     try {
-      setTodayLoading(true);
       const res = await api.get('/timekeeping/my-status');
       if (res.data?.status === 'success') {
         const log = res.data.data;
         setTodayLog(log);
         const userId = user?.id;
-        if (log?.checkInTime && !log?.checkOutTime && userId) {
-          startLiveTracking(userId);
-        }
+        if (log?.checkInTime && !log?.checkOutTime && userId) startLiveTracking(userId);
       }
-    } catch { } finally { setTodayLoading(false); }
+    } catch { /* silent */ }
   };
+
   useEffect(() => { fetchToday(); }, []);
 
-  /* ─── Animations for fingerprint button ─── */
-  const [pulseAnim] = useState(new Animated.Value(1));
-  const [rippleAnim] = useState(new Animated.Value(0));
-
-  const hasIn = !!todayLog?.checkInTime;
-
-  useEffect(() => {
-    // Pulse animation loop
-    Animated.loop(
-      Animated.sequence([
-        Animated.timing(pulseAnim, {
-          toValue: 1.05,
-          duration: 1200,
-          easing: Easing.out(Easing.ease),
-          useNativeDriver: true,
-        }),
-        Animated.timing(pulseAnim, {
-          toValue: 1,
-          duration: 1200,
-          easing: Easing.in(Easing.ease),
-          useNativeDriver: true,
-        }),
-      ])
-    ).start();
-
-    // Radar ripple animation loop
-    Animated.loop(
-      Animated.timing(rippleAnim, {
-        toValue: 1,
-        duration: 2000,
-        easing: Easing.out(Easing.ease),
-        useNativeDriver: true,
-      })
-    ).start();
-  }, []);
-
-  const rippleScale = rippleAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [1, 1.4],
-  });
-
-  const rippleOpacity = rippleAnim.interpolate({
-    inputRange: [0, 1],
-    outputRange: [0.6, 0],
-  });
-
+  const refreshAnim = useRef(new Animated.Value(0)).current;
   const onRefresh = async () => {
     setRefreshing(true);
-    await fetchToday();
+    Animated.timing(refreshAnim, { toValue: 1, duration: 600, easing: Easing.out(Easing.ease), useNativeDriver: true }).start();
+    await Promise.all([fetchToday(), fetchLocation()]);
     setRefreshing(false);
+    setTimeout(() => refreshAnim.setValue(0), 600);
   };
 
-  /* ─── Clock In / Out Handlers ─── */
-  const handleCheckIn = async () => {
-    if (!capturedPhoto) {
-      Alert.alert('Thiếu ảnh minh chứng', 'Vui lòng chụp ảnh minh chứng (Ảnh cửa hàng/kho) trước khi chấm công!');
-      return;
-    }
+  const refreshRotation = refreshAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
 
-    setIsGpsModalVisible(true);
-    setGpsProgress(10);
-
-    try {
-      if (!Location) throw new Error('GPS không khả dụng');
-      const { status } = await Location.requestForegroundPermissionsAsync();
-      if (status !== 'granted') throw new Error('Chưa cấp quyền định vị GPS');
-
-      setGpsProgress(45);
-      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-      const { latitude, longitude } = loc.coords;
-      const coordsStr = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-
-      setGpsProgress(75);
-      let addressStr = `${latitude.toFixed(5)}° N, ${longitude.toFixed(5)}° E`;
-      try {
-        const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
-        if (geo) {
-          const detail = geo.street || geo.name || '';
-          const district = geo.district || geo.subregion || '';
-          const city = geo.city || geo.region || '';
-          const parts = [detail, district, city].filter(Boolean);
-          if (parts.length > 0) addressStr = parts.join(', ');
-        }
-      } catch (err) {
-        console.log('Geocoding error:', err);
-      }
-
-      setGpsProgress(90);
-
-      const res = await api.post('/timekeeping/mobile-checkin', {
-        gpsCoords: coordsStr,
-        gpsAddress: addressStr,
-        image: capturedPhoto,
-        notes: 'Chấm công Mobile GPS'
-      });
-
-      setGpsProgress(100);
-      setTimeout(async () => {
-        setIsGpsModalVisible(false);
-        if (res.data?.status === 'success') {
-          Toast.show({ type: 'success', text1: 'CHECK-IN THÀNH CÔNG!' });
-          setCapturedPhoto(null);
-          await fetchToday();
-          const userId = user?.id;
-          if (userId) {
-            await startLiveTracking(userId);
-          }
-        } else {
-          Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
-        }
-      }, 300);
-
-    } catch (e: any) {
-      setIsGpsModalVisible(false);
-      Alert.alert('Lỗi chấm công', e?.response?.data?.message || e.message || 'Không kết nối được server.');
-    }
-  };
-
-  const handleCheckOut = () => {
-    if (!capturedPhoto) {
-      Alert.alert('Thiếu ảnh minh chứng', 'Vui lòng chụp ảnh minh chứng trước khi thực hiện chấm công ra!');
-      return;
-    }
-
-    Alert.alert('Xác nhận Check-out', 'Kết thúc ca làm việc hôm nay?', [
-      { text: 'Hủy', style: 'cancel' },
-      {
-        text: 'Xác nhận', style: 'destructive', onPress: async () => {
-          setIsGpsModalVisible(true);
-          setGpsProgress(15);
-          try {
-            if (!Location) throw new Error('GPS không khả dụng');
-            const { status } = await Location.requestForegroundPermissionsAsync();
-            if (status !== 'granted') throw new Error('Chưa cấp quyền vị trí');
-
-            setGpsProgress(50);
-            const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
-            const { latitude, longitude } = loc.coords;
-            const coordsStr = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
-
-            setGpsProgress(75);
-            let addressStr = `${latitude.toFixed(5)}° N, ${longitude.toFixed(5)}° E`;
-            try {
-              const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
-              if (geo) {
-                const detail = geo.street || geo.name || '';
-                const district = geo.district || geo.subregion || '';
-                const city = geo.city || geo.region || '';
-                const parts = [detail, district, city].filter(Boolean);
-                if (parts.length > 0) addressStr = parts.join(', ');
-              }
-            } catch (err) {
-              console.log('Geocoding error:', err);
-            }
-
-            setGpsProgress(90);
-            const res = await api.post('/timekeeping/mobile-checkout', {
-              gpsCoords: coordsStr,
-              gpsAddress: addressStr,
-              image: capturedPhoto,
-              notes: 'Chấm công ra Mobile GPS'
-            });
-
-            setGpsProgress(100);
-            setTimeout(async () => {
-              setIsGpsModalVisible(false);
-              if (res.data?.status === 'success') {
-                Toast.show({ type: 'success', text1: 'CHECK-OUT THÀNH CÔNG!' });
-                setCapturedPhoto(null);
-                await fetchToday();
-                const userId = user?.id;
-                if (userId) stopLiveTracking(userId);
-              } else {
-                Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
-              }
-            }, 300);
-
-          } catch (e: any) {
-            setIsGpsModalVisible(false);
-            Alert.alert('Lỗi check-out', e?.response?.data?.message || e.message || 'Không kết nối được server.');
-          }
-        }
-      }
-    ]);
-  };
-
-  /* ─── Derived ─── */
+  // ── Derived ─────────────────────────────────────────────────────────────
+  const hasIn = !!todayLog?.checkInTime;
   const hasOut = !!todayLog?.checkOutTime;
   const working = hasIn && !hasOut;
   const done = hasIn && hasOut;
 
+  const [durStr, setDurStr] = useState('');
+  useEffect(() => {
+    if (!working || !todayLog?.checkInTime) { setDurStr(''); return; }
+    const calc = () => {
+      try {
+        const [h, m] = todayLog.checkInTime.split(':').map(Number);
+        const diff = Math.max(0, Date.now() - new Date().setHours(h, m, 0, 0));
+        const hh = Math.floor(diff / 3600000);
+        const mm = Math.floor((diff % 3600000) / 60000);
+        const ss = Math.floor((diff % 60000) / 1000);
+        setDurStr(`${pad2(hh)}:${pad2(mm)}:${pad2(ss)}`);
+      } catch { setDurStr(''); }
+    };
+    calc(); const id = setInterval(calc, 1000); return () => clearInterval(id);
+  }, [working, todayLog?.checkInTime]);
+
   const clockStr = `${pad2(now.getHours())}:${pad2(now.getMinutes())}:${pad2(now.getSeconds())}`;
   const weekDay = now.toLocaleDateString('vi-VN', { weekday: 'long' });
   const dateStr2 = now.toLocaleDateString('vi-VN', { day: '2-digit', month: '2-digit', year: 'numeric' });
-  if (!loadingPermissions && !hasPermission('attendance:view')) {
-    return (
-      <NoPermissionGuard
-        title="Chấm công & Ca làm"
-        message="Tài khoản của bạn không được cấp quyền xem dữ liệu chấm công."
-      />
+
+  // ── GPS quality badge ───────────────────────────────────────────────────
+  const accLabel = gpsCoords ? 'GPS tốt' : 'Đang vị trí…';
+  const accColor = gpsCoords ? BRAND.success : BRAND.textTertiary;
+  const accSurface = gpsCoords ? BRAND.successSurface : BRAND.primarySurface;
+
+  // ── Shift progress ──────────────────────────────────────────────────────
+  const SHIFT_START = 8 * 60;
+  const SHIFT_END = 17.5 * 60;
+  const minutesNow = now.getHours() * 60 + now.getMinutes();
+  const shiftProgress = working ? Math.min(1, Math.max(0, (minutesNow - SHIFT_START) / (SHIFT_END - SHIFT_START))) : done ? 1 : 0;
+
+  // ═════════════════════════════════════════════════════════════════════════
+  // ATTENDANCE BUTTON ANIMATIONS — premium interactive state
+  // ═════════════════════════════════════════════════════════════════════════
+  const pressAnim = useRef(new Animated.Value(1)).current;        // press scale
+  const pulseAnim = useRef(new Animated.Value(0)).current;        // soft pulse
+  const sweepAnim = useRef(new Animated.Value(0)).current;        // progress sweep
+  const ringExpandAnim = useRef(new Animated.Value(0)).current;   // expanding ring
+  const spinAnim = useRef(new Animated.Value(0)).current;          // loading spin
+  const successAnim = useRef(new Animated.Value(0)).current;      // success pop
+  const fpScale = useRef(new Animated.Value(1)).current;          // fingerprint breathing
+
+  useEffect(() => {
+    pressAnim.setValue(1);
+    pulseAnim.setValue(0);
+    sweepAnim.setValue(0);
+    ringExpandAnim.setValue(0);
+    spinAnim.setValue(0);
+    successAnim.setValue(0);
+    fpScale.setValue(1);
+
+    if (done) return;
+
+    // Idle pulse for outer ring
+    const pulse = Animated.loop(
+      Animated.sequence([
+        Animated.timing(pulseAnim, { toValue: 1, duration: 1800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(pulseAnim, { toValue: 0, duration: 1800, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
     );
+
+    // Progress sweep (conic-style rotation)
+    const sweep = Animated.loop(
+      Animated.timing(sweepAnim, { toValue: 1, duration: 3000, easing: Easing.linear, useNativeDriver: true })
+    );
+
+    // Expanding ring radar
+    const ring = Animated.loop(
+      Animated.sequence([
+        Animated.timing(ringExpandAnim, { toValue: 1, duration: 2200, easing: Easing.out(Easing.ease), useNativeDriver: true }),
+        Animated.timing(ringExpandAnim, { toValue: 0, duration: 0, useNativeDriver: true }),
+      ])
+    );
+
+    // Fingerprint gentle breathing
+    const fp = Animated.loop(
+      Animated.sequence([
+        Animated.timing(fpScale, { toValue: 1.08, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+        Animated.timing(fpScale, { toValue: 1, duration: 1400, easing: Easing.inOut(Easing.ease), useNativeDriver: true }),
+      ])
+    );
+
+    pulse.start();
+    sweep.start();
+    ring.start();
+    fp.start();
+
+    return () => { pulse.stop(); sweep.stop(); ring.stop(); fp.stop(); };
+  }, [working, done]);
+
+  const pulseScale = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.06] });
+  const pulseOpacity = pulseAnim.interpolate({ inputRange: [0, 1], outputRange: [0.7, 1] });
+  const sweepRotate = sweepAnim.interpolate({ inputRange: [0, 1], outputRange: ['0deg', '360deg'] });
+  const ringScale = ringExpandAnim.interpolate({ inputRange: [0, 1], outputRange: [1, 1.6] });
+  const ringOpacity = ringExpandAnim.interpolate({ inputRange: [0, 0.6, 1], outputRange: [0.45, 0.18, 0] });
+
+  const onBtnPressIn = () => {
+    Animated.spring(pressAnim, { toValue: 0.94, useNativeDriver: true, friction: 5, tension: 100 }).start();
+  };
+  const onBtnPressOut = () => {
+    Animated.spring(pressAnim, { toValue: 1, friction: 3, tension: 50, useNativeDriver: true }).start();
+  };
+
+  // ── GPS flow modal ──────────────────────────────────────────────────────
+  const [isGpsModalVisible, setIsGpsModalVisible] = useState(false);
+  const [gpsProgress, setGpsProgress] = useState(0);
+
+  const runGpsFlow = async (type: 'in' | 'out') => {
+    setIsGpsModalVisible(true); setGpsProgress(10);
+    try {
+      if (!Location) throw new Error('GPS không khả dụng');
+      const { status } = await Location.requestForegroundPermissionsAsync();
+      if (status !== 'granted') throw new Error('Chưa cấp quyền vị trí');
+      setGpsProgress(40);
+      const loc = await Location.getCurrentPositionAsync({ accuracy: Location.Accuracy.High });
+      const { latitude, longitude } = loc.coords;
+      const coordsStr = `${latitude.toFixed(5)}, ${longitude.toFixed(5)}`;
+      setGpsProgress(70);
+      let addr = coordsStr;
+      try {
+        const [geo] = await Location.reverseGeocodeAsync({ latitude, longitude });
+        if (geo) {
+          const p = [geo.street || geo.name, geo.district || geo.subregion, geo.city || geo.region].filter(Boolean);
+          if (p.length) addr = p.join(', ');
+        }
+      } catch { /* */ }
+      setGpsProgress(90);
+      const endpoint = type === 'in' ? '/timekeeping/mobile-checkin' : '/timekeeping/mobile-checkout';
+      const res = await api.post(endpoint, {
+        gpsCoords: coordsStr, gpsAddress: addr, image: capturedPhoto,
+        notes: type === 'in' ? 'Chấm công Mobile GPS' : 'Chấm công ra Mobile GPS'
+      });
+      setGpsProgress(100);
+      setTimeout(async () => {
+        setIsGpsModalVisible(false);
+        if (res.data?.status === 'success') {
+          Toast.show({ type: 'success', text1: type === 'in' ? 'CHECK-IN THÀNH CÔNG!' : 'CHECK-OUT THÀNH CÔNG!' });
+          setCapturedPhoto(null);
+          await fetchToday();
+          const uid = user?.id;
+          if (uid) type === 'in' ? startLiveTracking(uid) : stopLiveTracking(uid);
+        } else {
+          Toast.show({ type: 'error', text1: 'Lỗi', text2: res.data?.message });
+        }
+      }, 400);
+    } catch (e: any) {
+      setIsGpsModalVisible(false);
+      Alert.alert('Lỗi', e?.response?.data?.message || e.message || 'Không kết nối được server.');
+    }
+  };
+
+  const handleCheckIn = () => {
+    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh cửa hàng trước khi chấm công!'); return; }
+    runGpsFlow('in');
+  };
+
+  const handleCheckOut = () => {
+    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh cửa hàng trước khi chấm công ra!'); return; }
+    Alert.alert('Xác nhận Check-out', 'Kết thúc ca làm việc hôm nay?', [
+      { text: 'Hủy', style: 'cancel' },
+      { text: 'Xác nhận', style: 'destructive', onPress: () => runGpsFlow('out') }
+    ]);
+  };
+
+  // ── Permission ──────────────────────────────────────────────────────────
+  if (!loadingPermissions && !hasPermission('attendance:view')) {
+    return <NoPermissionGuard title="Chấm công & Ca làm" message="Tài khoản của bạn không được cấp quyền xem dữ liệu chấm công." />;
   }
+
+  // ── Button labels & states ──────────────────────────────────────────────
+  const hasPhoto = !!capturedPhoto || (hasIn && !!todayLog?.checkInImage);
+  const btnState = done ? 'done' : working ? 'working' : 'idle';
+  const btnLabel = done ? 'ĐÃ HOÀN THÀNH' : working ? 'ĐÃ VÀO CA' : 'CHẤM CÔNG VÀO';
+  const btnSubLabel = done
+    ? `Ra: ${todayLog?.checkOutTime || '—'}`
+    : working
+      ? `Vào lúc: ${todayLog?.checkInTime || '—'}`
+      : 'Nhấn để bắt đầu';
+  const btnIconName: keyof typeof Ionicons.glyphMap = done ? 'checkmark-circle' : working ? 'checkmark-circle' : 'finger-print';
+  const btnColor = done ? '#86968D' : working ? BRAND.primarySoft : BRAND.primary;
+  const btnDeepColor = done ? '#5F6E66' : working ? BRAND.primary : BRAND.primaryDeep;
+  const onMainPress = (working || done) ? () => { } : handleCheckIn;
+
+  // ── Status badge info ───────────────────────────────────────────────────
+  const statusLabel = done ? 'Đã hoàn thành ca' : working ? 'Đang làm việc' : 'Sẵn sàng chấm công';
+  const statusIcon: keyof typeof Ionicons.glyphMap = done ? 'checkmark-circle' : working ? 'pulse' : 'time-outline';
+  const statusColor = done ? '#1F7A3A' : working ? BRAND.primarySoft : BRAND.primary;
+  const statusBg = done ? BRAND.successSurface : working ? BRAND.primarySurfaceAlt : BRAND.primarySurface;
+
+  const avatarUri = getImageUrl((user as any)?.avatarUrl || (user as any)?.avatar);
 
   return (
     <View style={S.root}>
-      {/* Curved Dome Header Banner (Mái vòm tự đổi màu Xanh/Đỏ) */}
+      {/* ════════════════ HEADER ════════════════ */}
       <View
         style={[
-          S.headerBanner,
-          {
-            backgroundColor: colors.primary,
-            paddingTop: Math.max(insets.top, 16),
-            paddingBottom: 18,
-            borderBottomLeftRadius: 16,
-            borderBottomRightRadius: 16,
-          },
+          S.header,
+          { paddingTop: Math.max(insets.top, 14), backgroundColor: BRAND.primary },
         ]}
       >
         <View style={S.headerRow}>
-          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.navBtn}>
-            <Ionicons name="home-outline" size={22} color="#FFFFFF" />
+          <TouchableOpacity onPress={() => router.replace('/(tabs)/home')} style={S.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Ionicons name="home-outline" size={20} color="#FFFFFF" />
           </TouchableOpacity>
 
-          <BaseText variant="h2" style={S.headerTitleText}>
-            Chấm công
-          </BaseText>
+          <View style={{ alignItems: 'center' }}>
+            <BaseText style={S.headerTitle}>Chấm công</BaseText>
+            <BaseText style={S.headerSubtitle}>Quản lý ca làm việc</BaseText>
+          </View>
 
-          <TouchableOpacity onPress={onRefresh} style={S.navBtn}>
-            <Ionicons name="refresh-outline" size={22} color="#FFFFFF" />
+          <TouchableOpacity onPress={onRefresh} style={S.headerBtn} hitSlop={{ top: 8, bottom: 8, left: 8, right: 8 }}>
+            <Animated.View style={{ transform: [{ rotate: refreshing ? refreshRotation : '0deg' }] }}>
+              <Ionicons name="refresh-outline" size={20} color="#FFFFFF" />
+            </Animated.View>
           </TouchableOpacity>
         </View>
       </View>
 
       <ScrollView
         showsVerticalScrollIndicator={false}
-        contentContainerStyle={S.scrollContainer}
-        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={colors.primary} />}
+        contentContainerStyle={[S.body, { paddingBottom: Math.max(insets.bottom, 24) + 24 }]}
+        refreshControl={<RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={BRAND.primary} />}
       >
-        {/* Profile Card Block */}
-        <View style={S.profileRow}>
-          <View style={S.avatarContainer}>
-            {getImageUrl((user as any)?.avatarUrl || (user as any)?.avatar) ? (
-              <Image source={{ uri: getImageUrl((user as any)?.avatarUrl || (user as any)?.avatar) }} style={S.avatar} />
-            ) : (
-              <Ionicons name="person-circle-sharp" size={60} color={colors.primary} />
-            )}
-          </View>
-          <View style={S.profileInfo}>
-            <BaseText style={S.userName}>{user?.name || 'Tài khoản'}</BaseText>
-            <BaseText style={S.userRole}>{getRoleLabel(user?.role)}</BaseText>
-          </View>
-        </View>
-
-        {/* Date and Clock Display */}
-        <View style={S.timeBlock}>
-          <BaseText style={S.dateSub}>{weekDay}, {dateStr2}</BaseText>
-          <BaseText style={[S.clockBig, (working || done) && { color: colors.primary }]}>{clockStr}</BaseText>
-        </View>
-
-        {/* Central Circular Fingerprint / Status Button */}
-        <View style={S.circleContainer}>
-          {/* Radar Ripple behind the button */}
-          <Animated.View
-            style={[
-              S.rippleBg,
-              {
-                backgroundColor: colors.primary,
-                transform: [{ scale: rippleScale }],
-                opacity: rippleOpacity,
-              },
-            ]}
-          />
-
-          {done ? (
-            <View style={[S.fingerprintCircle, { backgroundColor: '#6c757d', shadowColor: '#6c757d' }]}>
-              <Ionicons name="checkmark-done-circle" size={44} color="#ffffff" />
-              <BaseText style={S.circleTitle}>ĐÃ CHẤM CÔNG VỀ</BaseText>
-              <BaseText style={S.circleSub}>{todayLog?.checkOutTime || 'Hôm nay'}</BaseText>
+        {/* ════════════════ EMPLOYEE STATUS CARD ════════════════ */}
+        <View style={S.statusCard}>
+          <View style={S.statusTop}>
+            <View style={S.avatarWrap}>
+              {avatarUri ? (
+                <Image source={{ uri: avatarUri }} style={S.avatar} />
+              ) : (
+                <View style={S.avatarFallback}>
+                  <Ionicons name="person" size={26} color={BRAND.primary} />
+                </View>
+              )}
+              <View style={[S.onlineDot, { backgroundColor: statusColor, borderColor: '#fff' }]} />
             </View>
-          ) : working ? (
-            <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-              <TouchableOpacity 
-                style={[S.fingerprintCircle, { backgroundColor: colors.primary, shadowColor: colors.primary }]} 
-                onPress={handleCheckOut} 
-                activeOpacity={0.85}
+            <View style={{ flex: 1 }}>
+              <BaseText style={S.userName}>{user?.name || 'Khắc Sang'}</BaseText>
+              <BaseText style={S.userRole}>{getRoleLabel(user?.role) || 'Nhân viên Sales'}</BaseText>
+              <View style={[S.statusPill, { backgroundColor: statusBg }]}>
+                <Ionicons name={statusIcon} size={11} color={statusColor} />
+                <BaseText style={[S.statusPillText, { color: statusColor }]}>{statusLabel}</BaseText>
+              </View>
+            </View>
+            <View style={{ alignItems: 'flex-end' }}>
+              <BaseText style={S.dateLabel}>{weekDay}</BaseText>
+              <BaseText style={S.dateValue}>{dateStr2}</BaseText>
+            </View>
+          </View>
+        </View>
+
+        {/* ════════════════ ATTENDANCE CONTROL PANEL ════════════════ */}
+        <View style={S.controlPanel}>
+          <View style={S.controlHeaderCenter}>
+            <BaseText style={S.controlLabel}>Thời gian hiện tại</BaseText>
+          </View>
+
+          {/* Big Clock with proper line height & padding to prevent clipping */}
+          <View style={S.clockContainer}>
+            <BaseText style={S.bigClock}>{clockStr}</BaseText>
+          </View>
+
+          {/* ════════════════ ATTENDANCE BUTTON ════════════════ */}
+          <View style={S.btnSection}>
+
+            {/* Soft breathing glow behind button */}
+            {!done && (
+              <Animated.View
+                pointerEvents="none"
+                style={[S.btnGlow, {
+                  backgroundColor: btnColor,
+                  transform: [{ scale: pulseScale }],
+                  opacity: pulseOpacity,
+                }]}
+              />
+            )}
+
+            {/* Radar expanding pulse */}
+            {!done && (
+              <Animated.View
+                pointerEvents="none"
+                style={[S.btnRadar, {
+                  borderColor: btnColor,
+                  transform: [{ scale: ringScale }],
+                  opacity: ringOpacity,
+                }]}
+              />
+            )}
+
+            {/* ── Main Pressable Button ── */}
+            <Animated.View style={{ transform: [{ scale: pressAnim }] }}>
+              <Pressable
+                onPress={onMainPress}
+                onPressIn={onBtnPressIn}
+                onPressOut={onBtnPressOut}
+                disabled={working || done}
+                style={({ pressed }) => [
+                  S.btnWrap,
+                  {
+                    backgroundColor: btnColor,
+                    shadowColor: btnDeepColor,
+                    opacity: pressed ? 0.92 : 1,
+                  },
+                ]}
               >
-                <Ionicons name="finger-print-outline" size={44} color="#ffffff" />
-                <BaseText style={S.circleTitle}>ĐÃ VÀO CA</BaseText>
-                <BaseText style={S.circleSub}>Đã vào: {todayLog?.checkInTime || '08:00 AM'}</BaseText>
-              </TouchableOpacity>
+                {/* Clean Inner Ring */}
+                <View style={[S.btnInner, { backgroundColor: btnDeepColor, borderColor: 'rgba(255,255,255,0.22)' }]}>
+                  <Animated.View style={{ transform: [{ scale: fpScale }] }}>
+                    <Ionicons name={btnIconName} size={36} color="#FFFFFF" />
+                  </Animated.View>
+                </View>
+              </Pressable>
             </Animated.View>
-          ) : (
-            <Animated.View style={{ transform: [{ scale: pulseAnim }] }}>
-              <TouchableOpacity 
-                style={[S.fingerprintCircle, { backgroundColor: colors.primary, shadowColor: colors.primary }]} 
-                onPress={handleCheckIn} 
-                activeOpacity={0.85}
-              >
-                <Ionicons name="finger-print-outline" size={44} color="#ffffff" />
-                <BaseText style={S.circleTitle}>CHẤM CÔNG VÀO</BaseText>
-                <BaseText style={S.circleSub}>Nhấn để bắt đầu</BaseText>
-              </TouchableOpacity>
-            </Animated.View>
+          </View>
+
+          {/* Labels */}
+          <BaseText style={S.btnLabel}>{btnLabel}</BaseText>
+          <BaseText style={S.btnSub}>{btnSubLabel}</BaseText>
+
+          {/* Verification chips */}
+          {!done && (
+            <View style={S.chipRow}>
+              <View style={[S.chip, {
+                backgroundColor: gpsCoords ? BRAND.successSurface : BRAND.primarySurface,
+                borderWidth: 1,
+                borderColor: gpsCoords ? '#BBF7D0' : BRAND.border,
+              }]}>
+                <Ionicons
+                  name={gpsCoords ? 'checkmark-circle' : 'radio-outline'}
+                  size={12}
+                  color={gpsCoords ? BRAND.success : BRAND.primary}
+                />
+                <BaseText style={[S.chipText, { color: gpsCoords ? BRAND.success : BRAND.primary }]}>
+                  {gpsCoords ? 'GPS ✓' : 'GPS…'}
+                </BaseText>
+              </View>
+              <View style={[S.chip, {
+                backgroundColor: hasPhoto ? BRAND.successSurface : '#FDF6E3',
+                borderWidth: 1,
+                borderColor: hasPhoto ? '#BBF7D0' : '#F6E05E',
+              }]}>
+                <Ionicons
+                  name={hasPhoto ? 'checkmark-circle' : 'camera-outline'}
+                  size={12}
+                  color={hasPhoto ? BRAND.success : BRAND.warning}
+                />
+                <BaseText style={[S.chipText, { color: hasPhoto ? BRAND.success : BRAND.warning }]}>
+                  {hasPhoto ? 'Ảnh ✓' : 'Thiếu ảnh'}
+                </BaseText>
+              </View>
+            </View>
           )}
         </View>
 
-        {/* GPS location card */}
-        <View style={S.cardBlock}>
-          <BaseText style={[S.cardBlockTitle, { color: colors.primary }]}>Vị trí hiện tại (GPS)</BaseText>
-          <View style={S.cardRow}>
-            <Ionicons name="location" size={24} color={colors.primary} style={{ marginRight: 8 }} />
-            <View style={{ flex: 1 }}>
-              <BaseText style={S.addressText}>{gpsText || 'Đang lấy vị trí GPS...'}</BaseText>
-              {gpsCoords ? <BaseText style={S.coordsText}>Tọa độ: {gpsCoords}</BaseText> : null}
-              <BaseText style={S.accuracyText}>Độ chính xác: 4 m</BaseText>
-            </View>
-            <View style={[S.gpsBadge, { backgroundColor: colors.primary + '15' }]}>
-              <BaseText style={[S.gpsBadgeText, { color: colors.primary }]}>GPS tốt</BaseText>
-            </View>
-          </View>
-        </View>
 
-        {/* Store Photo capture card */}
-        <View style={S.cardBlock}>
-          <BaseText style={[S.cardBlockTitle, { color: colors.primary }]}>Ảnh cửa hàng (bắt buộc)</BaseText>
-          <View style={S.photoRow}>
-            <View style={{ flex: 1 }}>
-              <BaseText style={S.photoDesc}>
-                {isCapturing
-                  ? 'Đang nén & xử lý ảnh minh chứng...'
-                  : capturedPhoto || (hasIn && todayLog?.checkInImage)
-                  ? 'Đã chụp ảnh minh chứng thành công'
-                  : 'Chụp ảnh cửa hàng hoặc địa điểm hiện tại'}
-              </BaseText>
+        {/* ════════════════ LOCATION VERIFICATION CARD ════════════════ */}
+        <View style={S.section}>
+          <View style={S.sectionHeader}>
+            <View style={S.sectionTitleRow}>
+              <View style={[S.sectionIconWrap, { backgroundColor: BRAND.primarySurface }]}>
+                <Ionicons name="location" size={14} color={BRAND.primary} />
+              </View>
+              <BaseText style={S.sectionTitle}>Vị trí hiện tại</BaseText>
             </View>
-            <TouchableOpacity 
-              style={[S.cameraBtn, { backgroundColor: colors.primary + '10', borderColor: colors.primary + '30' }]} 
-              onPress={handleImagePress} 
-              disabled={isCapturing}
-              activeOpacity={0.8}
-            >
-              {isCapturing ? (
-                <ActivityIndicator size="small" color={colors.primary} />
-              ) : capturedPhoto || (hasIn && todayLog?.checkInImage) ? (
-                <Image 
-                  source={{ uri: capturedPhoto || getImageUrl(todayLog.checkInImage) }} 
-                  style={S.capturedThumb} 
-                />
-              ) : (
-                <Ionicons name="camera" size={28} color={colors.primary} />
-              )}
-            </TouchableOpacity>
-          </View>
-        </View>
-
-        {/* Bottom Actions for Working Status or Completed Status */}
-        {(working || done) && (
-          <View style={S.bottomActions}>
             <TouchableOpacity
-              style={[S.bottomBtn, { backgroundColor: done ? '#2e7d32' : colors.primary }]}
-              onPress={() => router.push('/daily-plan')}
-              activeOpacity={0.8}
+              style={S.mapBtn}
+              onPress={() => {
+                if (gpsCoords) {
+                  const [la, lo] = gpsCoords.split(',');
+                  if (la && lo) {
+                    Linking.openURL(`https://www.google.com/maps?q=${la.trim()},${lo.trim()}`);
+                  }
+                } else {
+                  Toast.show({ type: 'info', text1: 'Đang lấy vị trí GPS…' });
+                }
+              }}
+              activeOpacity={0.75}
             >
-              <BaseText style={S.bottomBtnText}>
-                {done ? 'XEM TỔNG KẾT NGÀY LÀM VIỆC' : 'XEM KẾ HOẠCH ĐẦU NGÀY'}
-              </BaseText>
+              <Ionicons name="map-outline" size={13} color={BRAND.primary} />
+              <BaseText style={S.mapBtnText}>Mở Bản đồ</BaseText>
             </TouchableOpacity>
           </View>
-        )}
 
+          <View style={S.gpsRow}>
+            <View style={{ flex: 1 }}>
+              <BaseText style={S.gpsAddress} numberOfLines={2}>
+                {gpsText}
+              </BaseText>
+              {gpsCoords ? (
+                <BaseText style={S.gpsCoords} numberOfLines={1}>
+                  {gpsCoords}
+                </BaseText>
+              ) : null}
+              <View style={S.gpsMetaRow}>
+                <View style={S.gpsMetaItem}>
+                  <Ionicons name="radio-outline" size={11} color={BRAND.textTertiary} />
+                  <BaseText style={S.gpsMetaText}>
+                    {gpsAccuracy != null ? `±${Math.round(gpsAccuracy)} m` : 'Đang đo…'}
+                  </BaseText>
+                </View>
+                <View style={S.gpsMetaItem}>
+                  <Ionicons name="globe-outline" size={11} color={BRAND.textTertiary} />
+                  <BaseText style={S.gpsMetaText}>GPS · Wi-Fi</BaseText>
+                </View>
+              </View>
+            </View>
+            {gpsLoading ? (
+              <View style={S.gpsSpinner}>
+                <ActivityIndicator size="small" color={BRAND.primary} />
+              </View>
+            ) : (
+              <View style={[S.gpsQualityRing, { borderColor: accColor }]}>
+                <Ionicons name="navigate" size={16} color={accColor} />
+              </View>
+            )}
+          </View>
+        </View>
+
+        {/* ════════════════ CAMERA VERIFICATION ════════════════ */}
+        <View style={S.section}>
+          <View style={S.sectionHeader}>
+            <View style={S.sectionTitleRow}>
+              <View style={[S.sectionIconWrap, { backgroundColor: BRAND.primarySurface }]}>
+                <Ionicons name="camera" size={14} color={BRAND.primary} />
+              </View>
+              <BaseText style={S.sectionTitle}>Ảnh cửa hàng</BaseText>
+              <View style={S.requiredBadge}>
+                <BaseText style={S.requiredText}>Bắt buộc</BaseText>
+              </View>
+            </View>
+          </View>
+
+          {capturedPhoto || (hasIn && todayLog?.checkInImage) ? (
+            // ── Captured state ──
+            <View style={S.cameraCaptured}>
+              <TouchableOpacity onPress={() => setIsPreviewVisible(true)} activeOpacity={0.9} style={S.cameraThumbWrap}>
+                <Image
+                  source={{ uri: capturedPhoto || getImageUrl(todayLog.checkInImage) }}
+                  style={S.cameraThumb}
+                  resizeMode="cover"
+                />
+                <View style={S.cameraVerifiedBadge}>
+                  <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+                </View>
+              </TouchableOpacity>
+              <View style={{ flex: 1 }}>
+                <BaseText style={S.cameraCapturedTitle}>Đã xác minh</BaseText>
+                <BaseText style={S.cameraCapturedDesc}>
+                  Ảnh đã được lưu làm bằng chứng cho lần chấm công này.
+                </BaseText>
+                <TouchableOpacity style={S.cameraRetake} onPress={handleCapturePhoto} activeOpacity={0.8}>
+                  <Ionicons name="refresh" size={12} color={BRAND.primary} />
+                  <BaseText style={S.cameraRetakeText}>Chụp lại</BaseText>
+                </TouchableOpacity>
+              </View>
+            </View>
+          ) : (
+            // ── Empty state ──
+            <TouchableOpacity
+              style={S.cameraEmpty}
+              onPress={handleCapturePhoto}
+              activeOpacity={0.85}
+              disabled={isCapturing}
+            >
+              <View style={S.cameraIconCircle}>
+                {isCapturing ? (
+                  <ActivityIndicator size="small" color={BRAND.primary} />
+                ) : (
+                  <Ionicons name="camera-outline" size={26} color={BRAND.primary} />
+                )}
+              </View>
+              <BaseText style={S.cameraEmptyTitle}>Chụp ảnh cửa hàng</BaseText>
+              <BaseText style={S.cameraEmptyDesc}>
+                Ảnh dùng để xác minh vị trí chấm công và lưu làm minh chứng.
+              </BaseText>
+              <View style={S.cameraEmptyBtn}>
+                <Ionicons name="camera" size={14} color="#FFFFFF" />
+                <BaseText style={S.cameraEmptyBtnText}>Mở máy ảnh</BaseText>
+              </View>
+            </TouchableOpacity>
+          )}
+        </View>
+
+
+
+        {/* ════════════════ BOTTOM CTA ════════════════ */}
+        {(working || done) && (
+          <TouchableOpacity
+            style={[S.cta, { backgroundColor: done ? '#5F6E66' : BRAND.primary }]}
+            onPress={() => router.push('/daily-plan')}
+            activeOpacity={0.85}
+          >
+            <Ionicons name="document-text-outline" size={16} color="#FFFFFF" />
+            <BaseText style={S.ctaText}>
+              {done ? 'XEM TỔNG KẾT NGÀY' : 'KẾ HOẠCH ĐẦU NGÀY'}
+            </BaseText>
+            <Ionicons name="chevron-forward" size={16} color="#FFFFFF" />
+          </TouchableOpacity>
+        )}
       </ScrollView>
 
-      {/* ══════ GPS VERIFICATION LOADING MODAL (MATCHING SCREEN 2) ══════ */}
+      {/* ════════ GPS MODAL ════════ */}
       <Modal visible={isGpsModalVisible} transparent animationType="fade">
         <View style={S.modalOverlay}>
           <View style={S.modalCard}>
-            <View style={[S.gpsIconWrapper, { backgroundColor: colors.primary }]}>
-              <Ionicons name="location" size={32} color="#ffffff" />
+            <View style={[S.modalIconWrap, { backgroundColor: BRAND.primary }]}>
+              <Ionicons name="location" size={28} color="#FFFFFF" />
             </View>
-            <BaseText style={S.modalTitle}>Đang lấy GPS...</BaseText>
-            <BaseText style={S.modalSubtitle}>Vui lòng đứng yên</BaseText>
-            
-            {/* Custom Progress Bar */}
-            <View style={S.progressBarBackground}>
-              <View style={[S.progressBarFill, { width: `${gpsProgress}%`, backgroundColor: colors.primary }]} />
+            <BaseText style={S.modalTitle}>Đang xác thực vị trí…</BaseText>
+            <BaseText style={S.modalSub}>Vui lòng đứng yên trong giây lát</BaseText>
+            <View style={S.modalProgressBg}>
+              <View style={[S.modalProgressFill, { width: `${gpsProgress}%`, backgroundColor: BRAND.primary }]} />
             </View>
-            
-            <View style={S.progressRow}>
-              <BaseText style={S.progressSub}>Đang xác minh vị trí của bạn</BaseText>
-              <BaseText style={[S.progressPct, { color: colors.primary }]}>{gpsProgress}%</BaseText>
+            <View style={S.modalProgressRow}>
+              <BaseText style={S.modalProgressLabel}>Đang xác minh GPS</BaseText>
+              <BaseText style={[S.modalProgressPct, { color: BRAND.primary }]}>{gpsProgress}%</BaseText>
             </View>
           </View>
         </View>
       </Modal>
 
-      {/* ══════ IMAGE PREVIEW MODAL ══════ */}
+      {/* ════════ IMAGE PREVIEW ════════ */}
       <Modal visible={isPreviewVisible} transparent animationType="fade">
-        <TouchableOpacity 
-          style={S.previewOverlay} 
-          activeOpacity={1} 
-          onPress={() => setIsPreviewVisible(false)}
-        >
+        <TouchableOpacity style={S.previewOverlay} activeOpacity={1} onPress={() => setIsPreviewVisible(false)}>
           <View style={S.previewHeader}>
-            <TouchableOpacity 
-              style={S.closePreviewBtn} 
-              onPress={() => setIsPreviewVisible(false)}
-            >
-              <Ionicons name="close" size={30} color="#ffffff" />
+            <TouchableOpacity style={S.previewClose} onPress={() => setIsPreviewVisible(false)}>
+              <Ionicons name="close" size={22} color="#FFFFFF" />
             </TouchableOpacity>
           </View>
-          {(() => {
-            const imgSrc = capturedPhoto || getImageUrl(todayLog?.checkInImage);
-            return imgSrc ? (
-              <Image 
-                source={{ uri: imgSrc }} 
-                style={S.previewImage} 
-                resizeMode="contain" 
-              />
-            ) : null;
-          })()}
+          {(capturedPhoto || getImageUrl(todayLog?.checkInImage || '')) ? (
+            <Image
+              source={{ uri: capturedPhoto || getImageUrl(todayLog?.checkInImage) }}
+              style={S.previewImage}
+              resizeMode="contain"
+            />
+          ) : null}
         </TouchableOpacity>
       </Modal>
     </View>
@@ -594,315 +729,403 @@ export default function AttendanceScreen() {
 }
 
 const S = StyleSheet.create({
-  root: { flex: 1, backgroundColor: '#ffffff' },
-  headerBanner: {
-    paddingHorizontal: 16,
-    shadowColor: '#000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.15,
-    shadowRadius: 8,
-    elevation: 5,
-  },
-  headerRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    justifyContent: 'space-between',
-  },
-  headerTitleText: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#FFFFFF',
-  },
-  navBtn: { padding: 6 },
+  root: { flex: 1, backgroundColor: BRAND.bg },
 
-  previewOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(0, 0, 0, 0.9)',
-    justifyContent: 'center',
-    alignItems: 'center',
+  /* ─── HEADER ─── */
+  header: {
+    paddingHorizontal: 18,
+    paddingBottom: 16,
+    borderBottomLeftRadius: 22,
+    borderBottomRightRadius: 22,
+    shadowColor: BRAND.primaryDeep,
+    shadowOffset: { width: 0, height: 6 },
+    shadowOpacity: 0.18,
+    shadowRadius: 12,
+    elevation: 6,
   },
-  previewHeader: {
-    position: 'absolute',
-    top: 50,
-    right: 20,
-    zIndex: 10,
+  headerRow: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
+  headerBtn: {
+    width: 36, height: 36, borderRadius: 10,
+    backgroundColor: 'rgba(255,255,255,0.18)',
+    alignItems: 'center', justifyContent: 'center',
   },
-  closePreviewBtn: {
-    width: 44,
-    height: 44,
-    borderRadius: 22,
-    backgroundColor: 'rgba(0, 0, 0, 0.5)',
-    alignItems: 'center',
-    justifyContent: 'center',
-  },
-  previewImage: {
-    width: width,
-    height: width * 1.5,
-    maxWidth: '100%',
-    maxHeight: '80%',
-  },
+  headerTitle: { fontSize: 16.5, fontWeight: '800', color: '#FFFFFF', letterSpacing: 0.2 },
+  headerSubtitle: { fontSize: 10.5, color: 'rgba(255,255,255,0.7)', fontWeight: '600', marginTop: 2 },
 
-  scrollContainer: {
-    paddingHorizontal: 20,
-    paddingTop: 16,
-    paddingBottom: 40,
-  },
+  /* ─── BODY ─── */
+  body: { paddingHorizontal: 16, paddingTop: 16 },
 
-  profileRow: {
-    flexDirection: 'row',
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  avatarContainer: {
-    marginRight: 16,
-  },
-  avatar: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    overflow: 'hidden',
-  },
-  profileInfo: {
-    flex: 1,
-  },
-  userName: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0f172a',
-  },
-  userRole: {
-    fontSize: 13,
-    color: '#64748b',
-    fontWeight: '500',
-    marginTop: 2,
-  },
-
-  timeBlock: {
-    alignItems: 'center',
-    marginBottom: 10,
-  },
-  dateSub: {
-    fontSize: 14,
-    color: '#64748b',
-    fontWeight: '600',
-    marginBottom: 6,
-  },
-  clockBig: {
-    fontSize: 34,
-    fontWeight: 'bold',
-    color: '#0f172a',
-    letterSpacing: 1,
-    lineHeight: 44,
-    paddingVertical: 4,
-  },
-
-  circleContainer: {
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 10,
-    height: 190,
-    position: 'relative',
-  },
-  rippleBg: {
-    position: 'absolute',
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    zIndex: -1,
-  },
-  fingerprintCircle: {
-    width: 170,
-    height: 170,
-    borderRadius: 85,
-    backgroundColor: '#198754',
-    alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#198754',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.35,
-    shadowRadius: 15,
-    elevation: 8,
-  },
-  circleTitle: {
-    color: '#ffffff',
-    fontSize: 16,
-    fontWeight: '900',
-    marginTop: 8,
-    letterSpacing: 0.5,
-  },
-  circleSub: {
-    color: 'rgba(255, 255, 255, 0.8)',
-    fontSize: 12,
-    fontWeight: '600',
-    marginTop: 2,
-  },
-
-  cardBlock: {
-    backgroundColor: '#f8fafc',
-    borderRadius: 14,
-    borderWidth: 1,
-    borderColor: '#e2e8f0',
+  /* ─── EMPLOYEE STATUS CARD ─── */
+  statusCard: {
+    backgroundColor: BRAND.surface,
+    borderRadius: 18,
     padding: 16,
-    marginBottom: 10,
+    marginBottom: 14,
+    borderWidth: 1,
+    borderColor: BRAND.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.04,
+    shadowRadius: 8,
+    elevation: 1,
   },
-  cardBlockTitle: {
-    fontSize: 12,
-    fontWeight: '700',
-    color: '#198754',
-    marginBottom: 10,
+  statusTop: { flexDirection: 'row', alignItems: 'center' },
+  avatarWrap: { position: 'relative', marginRight: 12 },
+  avatar: { width: 48, height: 48, borderRadius: 14, backgroundColor: BRAND.primarySurface },
+  avatarFallback: {
+    width: 48, height: 48, borderRadius: 14,
+    backgroundColor: BRAND.primarySurface,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  onlineDot: {
+    position: 'absolute', bottom: -2, right: -2,
+    width: 14, height: 14, borderRadius: 7,
+    borderWidth: 2,
+  },
+  userName: { fontSize: 15.5, fontWeight: '800', color: BRAND.textPrimary, marginBottom: 1 },
+  userRole: { fontSize: 11.5, color: BRAND.textSecondary, fontWeight: '600', marginBottom: 6 },
+  statusPill: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: 10,
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  statusDot: { width: 6, height: 6, borderRadius: 3 },
+  statusPillText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.2 },
+  dateLabel: { fontSize: 10.5, fontWeight: '800', color: BRAND.textTertiary, letterSpacing: 0.3 },
+  dateValue: { fontSize: 11.5, fontWeight: '700', color: BRAND.textSecondary, marginTop: 2 },
+
+  /* ─── ATTENDANCE CONTROL PANEL ─── */
+  controlPanel: {
+    backgroundColor: BRAND.surface,
+    borderRadius: 20,
+    paddingVertical: 14,
+    paddingHorizontal: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BRAND.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 3 },
+    shadowOpacity: 0.05,
+    shadowRadius: 10,
+    elevation: 2,
+    alignItems: 'center',
+  },
+  controlHeaderCenter: {
+    alignItems: 'center',
+    marginBottom: 2,
+  },
+  controlLabel: {
+    fontSize: 9.5,
+    fontWeight: '800',
+    color: BRAND.textTertiary,
+    letterSpacing: 0.6,
     textTransform: 'uppercase',
   },
-  cardRow: {
+  clockContainer: {
+    minHeight: 40,
+    justifyContent: 'center',
+    alignItems: 'center',
+    marginVertical: 2,
+  },
+  bigClock: {
+    fontSize: 32,
+    lineHeight: 40,
+    fontWeight: '900',
+    color: BRAND.textPrimary,
+    letterSpacing: 1.5,
+    textAlign: 'center',
+  },
+
+  /* ─── ATTENDANCE BUTTON ─── */
+  btnSection: {
+    alignItems: 'center',
+    justifyContent: 'center',
+    height: 140,
+    width: 140,
+    marginVertical: 4,
+    position: 'relative',
+  },
+  btnGlow: {
+    position: 'absolute',
+    width: 120, height: 120,
+    borderRadius: 60,
+  },
+  btnRadar: {
+    position: 'absolute',
+    width: 130, height: 130,
+    borderRadius: 65,
+    borderWidth: 1.5,
+  },
+  btnWrap: {
+    width: 112, height: 112,
+    borderRadius: 56,
+    alignItems: 'center',
+    justifyContent: 'center',
+    shadowOffset: { width: 0, height: 8 },
+    shadowOpacity: 0.25,
+    shadowRadius: 14,
+    elevation: 10,
+    overflow: 'hidden',
+  },
+  btnInner: {
+    width: 78, height: 78,
+    borderRadius: 39,
+    borderWidth: 1.5,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+
+  btnLabel: {
+    fontSize: 14.5,
+    fontWeight: '900',
+    color: BRAND.textPrimary,
+    letterSpacing: 0.6,
+    marginTop: 6,
+    textAlign: 'center',
+  },
+  btnSub: {
+    fontSize: 11,
+    fontWeight: '600',
+    color: BRAND.textSecondary,
+    marginTop: 2,
+    textAlign: 'center',
+    fontVariant: ['tabular-nums'],
+  },
+
+  chipRow: { flexDirection: 'row', gap: 8, marginTop: 10 },
+  chip: {
     flexDirection: 'row',
     alignItems: 'center',
+    paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 10,
+    gap: 4,
   },
-  addressText: {
+  chipText: { fontSize: 10.5, fontWeight: '800', letterSpacing: 0.2 },
+
+  /* ─── SECTION (GPS / Camera / Timeline) ─── */
+  section: {
+    backgroundColor: BRAND.surface,
+    borderRadius: 18,
+    padding: 16,
+    marginBottom: 12,
+    borderWidth: 1,
+    borderColor: BRAND.border,
+    shadowColor: '#000',
+    shadowOffset: { width: 0, height: 2 },
+    shadowOpacity: 0.03,
+    shadowRadius: 6,
+    elevation: 1,
+  },
+  sectionHeader: {
+    flexDirection: 'row',
+    justifyContent: 'space-between',
+    alignItems: 'center',
+    marginBottom: 12,
+  },
+  sectionTitleRow: { flexDirection: 'row', alignItems: 'center', gap: 8, flex: 1 },
+  sectionIconWrap: {
+    width: 28, height: 28,
+    borderRadius: 9,
+    alignItems: 'center',
+    justifyContent: 'center',
+  },
+  sectionTitle: {
     fontSize: 13.5,
-    color: '#0f172a',
-    fontWeight: '700',
-    lineHeight: 18,
+    fontWeight: '800',
+    color: BRAND.textPrimary,
+    letterSpacing: 0.2,
   },
-  coordsText: {
-    fontSize: 11.5,
-    color: '#64748b',
-    marginTop: 2,
-    fontWeight: '600',
-  },
-  accuracyText: {
-    fontSize: 11,
-    color: '#94a3b8',
-    marginTop: 2,
-    fontWeight: '500',
-  },
-  gpsBadge: {
-    backgroundColor: '#d1e7dd',
-    paddingHorizontal: 8,
-    paddingVertical: 3,
+  requiredBadge: {
+    backgroundColor: '#FBECEC',
+    paddingHorizontal: 7, paddingVertical: 2,
     borderRadius: 6,
-    alignSelf: 'flex-start',
     marginLeft: 6,
   },
-  gpsBadgeText: {
-    color: '#198754',
-    fontSize: 10,
-    fontWeight: '700',
-  },
+  requiredText: { fontSize: 9.5, fontWeight: '800', color: BRAND.danger },
 
-  photoRow: {
+  /* ─── GPS Card ─── */
+  gpsRow: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  gpsAddress: { fontSize: 13, fontWeight: '700', color: BRAND.textPrimary, lineHeight: 18, marginBottom: 4 },
+  gpsCoords: { fontSize: 11, color: BRAND.textSecondary, fontWeight: '600', marginBottom: 8, fontVariant: ['tabular-nums'] },
+  gpsMetaRow: { flexDirection: 'row', gap: 12 },
+  gpsMetaItem: { flexDirection: 'row', alignItems: 'center', gap: 4 },
+  gpsMetaText: { fontSize: 10.5, fontWeight: '600', color: BRAND.textTertiary },
+  gpsBadge: {
     flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'space-between',
+    paddingHorizontal: 8, paddingVertical: 3,
+    borderRadius: 8,
+    gap: 3,
   },
-  photoDesc: {
-    fontSize: 13,
-    color: '#64748b',
-    fontWeight: '600',
-    lineHeight: 18,
+  gpsBadgeText: { fontSize: 10, fontWeight: '800', letterSpacing: 0.2 },
+  gpsSpinner: {
+    width: 36, height: 36, borderRadius: 18,
+    backgroundColor: BRAND.primarySurface,
+    alignItems: 'center', justifyContent: 'center',
   },
-  cameraBtn: {
-    width: 64,
-    height: 64,
-    borderRadius: 12,
-    backgroundColor: '#eef8f2',
-    borderWidth: 1,
-    borderColor: '#a3cfbb',
+  gpsQualityRing: {
+    width: 36, height: 36, borderRadius: 18,
+    borderWidth: 2,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  mapBtn: {
+    flexDirection: 'row',
     alignItems: 'center',
-    justifyContent: 'center',
-    overflow: 'hidden',
+    backgroundColor: BRAND.primarySurface,
+    paddingHorizontal: 10,
+    paddingVertical: 4.5,
+    borderRadius: 9,
+    borderWidth: 1,
+    borderColor: BRAND.border,
+    gap: 4,
   },
-  capturedThumb: {
-    width: '100%',
-    height: '100%',
+  mapBtnText: {
+    fontSize: 11,
+    fontWeight: '800',
+    color: BRAND.primary,
   },
 
-  bottomActions: {
-    marginTop: 8,
-    marginBottom: 20,
-    width: '100%',
-  },
-  bottomBtn: {
-    height: 48,
-    borderRadius: 24,
+  /* ─── Camera Card ─── */
+  cameraEmpty: {
     alignItems: 'center',
-    justifyContent: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 4 },
-    shadowOpacity: 0.1,
-    shadowRadius: 6,
-    elevation: 3,
+    paddingVertical: 18,
+    paddingHorizontal: 12,
+    borderRadius: 14,
+    backgroundColor: BRAND.bg,
+    borderWidth: 1,
+    borderColor: BRAND.border,
+    borderStyle: 'dashed',
   },
-  bottomBtnText: {
-    color: '#ffffff',
-    fontSize: 14,
-    fontWeight: '800',
-    letterSpacing: 0.5,
-  },
-  /* Modal Styles for GPS fetching simulation */
-  modalOverlay: {
-    flex: 1,
-    backgroundColor: 'rgba(15, 23, 42, 0.65)',
-    justifyContent: 'center',
-    alignItems: 'center',
-  },
-  modalCard: {
-    width: width * 0.8,
-    backgroundColor: '#ffffff',
-    borderRadius: 20,
-    padding: 24,
-    alignItems: 'center',
-    shadowColor: '#000000',
-    shadowOffset: { width: 0, height: 10 },
-    shadowOpacity: 0.25,
-    shadowRadius: 15,
-    elevation: 10,
-  },
-  gpsIconWrapper: {
-    width: 60,
-    height: 60,
-    borderRadius: 30,
-    backgroundColor: '#198754',
-    alignItems: 'center',
-    justifyContent: 'center',
-    marginBottom: 16,
-  },
-  modalTitle: {
-    fontSize: 18,
-    fontWeight: '800',
-    color: '#0f172a',
-    marginBottom: 4,
-  },
-  modalSubtitle: {
-    fontSize: 12.5,
-    color: '#64748b',
-    fontWeight: '600',
-    marginBottom: 20,
-  },
-  progressBarBackground: {
-    width: '100%',
-    height: 8,
-    backgroundColor: '#f1f5f9',
-    borderRadius: 4,
-    overflow: 'hidden',
+  cameraIconCircle: {
+    width: 56, height: 56, borderRadius: 28,
+    backgroundColor: BRAND.primarySurface,
+    alignItems: 'center', justifyContent: 'center',
     marginBottom: 10,
   },
-  progressBarFill: {
-    height: '100%',
-    backgroundColor: '#198754',
-    borderRadius: 4,
+  cameraEmptyTitle: { fontSize: 13.5, fontWeight: '800', color: BRAND.textPrimary, marginBottom: 4 },
+  cameraEmptyDesc: { fontSize: 11, color: BRAND.textSecondary, fontWeight: '500', textAlign: 'center', lineHeight: 16, marginBottom: 12 },
+  cameraEmptyBtn: {
+    flexDirection: 'row', alignItems: 'center',
+    backgroundColor: BRAND.primary,
+    paddingHorizontal: 16, paddingVertical: 9,
+    borderRadius: 12,
+    gap: 6,
   },
-  progressRow: {
+  cameraEmptyBtnText: { fontSize: 12, fontWeight: '800', color: '#FFFFFF' },
+
+  cameraCaptured: { flexDirection: 'row', alignItems: 'center', gap: 12 },
+  cameraThumbWrap: { position: 'relative' },
+  cameraThumb: { width: 84, height: 84, borderRadius: 14 },
+  cameraVerifiedBadge: {
+    position: 'absolute',
+    bottom: -4, right: -4,
+    width: 24, height: 24, borderRadius: 12,
+    backgroundColor: BRAND.success,
+    alignItems: 'center', justifyContent: 'center',
+    borderWidth: 2, borderColor: '#fff',
+  },
+  cameraCapturedTitle: { fontSize: 13, fontWeight: '800', color: BRAND.textPrimary, marginBottom: 2 },
+  cameraCapturedDesc: { fontSize: 10.5, color: BRAND.textSecondary, lineHeight: 14, marginBottom: 8 },
+  cameraRetake: {
+    flexDirection: 'row', alignItems: 'center',
+    paddingHorizontal: 10, paddingVertical: 5,
+    borderRadius: 8,
+    borderWidth: 1,
+    borderColor: BRAND.primary,
+    gap: 4,
+    alignSelf: 'flex-start',
+  },
+  cameraRetakeText: { fontSize: 11, fontWeight: '800', color: BRAND.primary },
+
+  /* ─── Timeline ─── */
+  timelineRow: { flexDirection: 'row', alignItems: 'center', paddingVertical: 6 },
+  timelineLeft: { alignItems: 'center', marginRight: 12, width: 22 },
+  timelineDot: {
+    width: 22, height: 22, borderRadius: 11,
+    alignItems: 'center', justifyContent: 'center',
+  },
+  timelineLine: { width: 1.5, height: 22, backgroundColor: BRAND.border, marginTop: 2 },
+  timelineLabel: { fontSize: 10.5, fontWeight: '700', color: BRAND.textTertiary, marginBottom: 1 },
+  timelineTime: { fontSize: 14, fontWeight: '800', fontVariant: ['tabular-nums'] },
+  liveChip: {
     flexDirection: 'row',
-    justifyContent: 'space-between',
-    width: '100%',
+    alignItems: 'center',
+    backgroundColor: '#FBECEC',
+    paddingHorizontal: 6, paddingVertical: 2,
+    borderRadius: 6,
+    gap: 3,
   },
-  progressSub: {
-    fontSize: 11,
-    color: '#64748b',
-    fontWeight: '600',
+  liveDot: { width: 6, height: 6, borderRadius: 3, backgroundColor: BRAND.danger },
+  liveText: { fontSize: 9, fontWeight: '900', color: BRAND.danger, letterSpacing: 0.5 },
+  totalRow: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    backgroundColor: BRAND.primarySurface,
+    marginTop: 12,
+    paddingHorizontal: 12, paddingVertical: 8,
+    borderRadius: 12,
+    gap: 8,
   },
-  progressPct: {
-    fontSize: 11.5,
-    color: '#198754',
-    fontWeight: '700',
+  totalLabel: { flex: 1, fontSize: 11.5, fontWeight: '700', color: BRAND.textSecondary },
+  totalValue: { fontSize: 13, fontWeight: '900', color: BRAND.primary, fontVariant: ['tabular-nums'] },
+
+  /* ─── CTA ─── */
+  cta: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    paddingVertical: 14,
+    borderRadius: 14,
+    gap: 6,
+    marginTop: 4,
+    shadowColor: BRAND.primary,
+    shadowOffset: { width: 0, height: 4 },
+    shadowOpacity: 0.2,
+    shadowRadius: 8,
+    elevation: 4,
   },
+  ctaText: { color: '#FFFFFF', fontSize: 13, fontWeight: '900', letterSpacing: 0.5 },
+
+  /* ─── Modal ─── */
+  modalOverlay: {
+    flex: 1, backgroundColor: 'rgba(15, 32, 24, 0.6)',
+    justifyContent: 'center', alignItems: 'center',
+  },
+  modalCard: {
+    width: SW * 0.78,
+    backgroundColor: BRAND.surface,
+    borderRadius: 22, padding: 24,
+    alignItems: 'center',
+    shadowColor: '#000', shadowOffset: { width: 0, height: 16 },
+    shadowOpacity: 0.2, shadowRadius: 24, elevation: 14,
+  },
+  modalIconWrap: {
+    width: 60, height: 60, borderRadius: 30,
+    alignItems: 'center', justifyContent: 'center',
+    marginBottom: 14,
+  },
+  modalTitle: { fontSize: 16, fontWeight: '800', color: BRAND.textPrimary, marginBottom: 4 },
+  modalSub: { fontSize: 12, color: BRAND.textSecondary, fontWeight: '500', marginBottom: 18 },
+  modalProgressBg: {
+    width: '100%', height: 6,
+    backgroundColor: BRAND.borderSoft,
+    borderRadius: 3, overflow: 'hidden',
+    marginBottom: 8,
+  },
+  modalProgressFill: { height: '100%', borderRadius: 3 },
+  modalProgressRow: { flexDirection: 'row', justifyContent: 'space-between', width: '100%' },
+  modalProgressLabel: { fontSize: 11, fontWeight: '600', color: BRAND.textTertiary },
+  modalProgressPct: { fontSize: 11.5, fontWeight: '800' },
+
+  /* ─── Preview ─── */
+  previewOverlay: { flex: 1, backgroundColor: 'rgba(0,0,0,0.93)', justifyContent: 'center', alignItems: 'center' },
+  previewHeader: { position: 'absolute', top: 50, right: 18 },
+  previewClose: {
+    width: 40, height: 40, borderRadius: 20,
+    backgroundColor: 'rgba(255,255,255,0.15)',
+    alignItems: 'center', justifyContent: 'center',
+  },
+  previewImage: { width: SW, height: SW * 1.2, maxHeight: '75%' },
 });
