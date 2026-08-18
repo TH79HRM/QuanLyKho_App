@@ -20,10 +20,10 @@ export const EOD_WARNING_MINUTE: number = Number(
   process.env.EXPO_PUBLIC_EOD_WARNING_MINUTE || 30
 );
 
-// Giờ & phút deadline: sau mốc này sẽ khóa nút Điểm danh cuối ngày (mặc định: 18:00)
+// Giờ & phút deadline: sau mốc này sẽ khóa nút Điểm danh cuối ngày (mặc định: 18:30)
 export const EOD_DEADLINE_HOUR: number = Number(
   process.env.EXPO_PUBLIC_EOD_DEADLINE_HOUR || 18
 );
 export const EOD_DEADLINE_MINUTE: number = Number(
-  process.env.EXPO_PUBLIC_EOD_DEADLINE_MINUTE || 0
+  process.env.EXPO_PUBLIC_EOD_DEADLINE_MINUTE || 30
 );

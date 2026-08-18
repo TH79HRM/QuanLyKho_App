@@ -10,7 +10,7 @@ let currentTrackingUserId: string | null = null;
 
 // Get Socket Server URL from Axios Base URL or .env
 const getSocketServerUrl = () => {
-  const baseURL = api.defaults.baseURL || API_URL || 'http://localhost:5005/api';
+  const baseURL = api.defaults.baseURL || API_URL || 'https://serverqlkhohcm.daututh79.com/api';
   return baseURL.replace(/\/api\/?$/, '');
 };
 

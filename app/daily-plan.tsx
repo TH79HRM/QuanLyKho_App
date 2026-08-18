@@ -679,8 +679,8 @@ export default function DailyPlanScreen() {
   const handleExecuteCheckout = async () => {
     const curHour = new Date().getHours();
     const curMin = new Date().getMinutes();
-    if (curHour > 18 || (curHour === 18 && curMin > 0)) {
-      Alert.alert('Khóa điểm danh ra', 'Đã quá 18:00! Hệ thống đã khóa tính năng Điểm danh ra cho ngày làm việc hôm nay. Vui lòng liên hệ Quản lý/Admin để hỗ trợ.');
+    if (curHour > 18 || (curHour === 18 && curMin > 30)) {
+      Alert.alert('Khóa điểm danh ra', 'Đã quá 18:30! Hệ thống đã khóa tính năng Điểm danh ra cho ngày làm việc hôm nay. Vui lòng liên hệ Quản lý/Admin để hỗ trợ.');
       return;
     }
 
@@ -2256,7 +2256,7 @@ export default function DailyPlanScreen() {
                     <View style={{ flex: 1, marginLeft: 10 }}>
                       <BaseText style={S.eodWarningTitle}>17:30 PM - CẢNH BÁO BÁO CÁO CUỐI NGÀY</BaseText>
                       <BaseText style={S.eodWarningBody}>
-                        Bạn chưa gửi báo cáo cuối ngày!{'\n'}Vui lòng hoàn thành báo cáo trước 18:00.
+                        Bạn chưa gửi báo cáo cuối ngày!{'\n'}Vui lòng hoàn thành báo cáo trước 18:30.
                       </BaseText>
                     </View>
                   </View>
