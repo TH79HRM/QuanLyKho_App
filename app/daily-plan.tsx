@@ -1,4 +1,4 @@
-import React, { useState, useEffect } from 'react';
+import React, { useState, useEffect, useRef } from 'react';
 import {
   View,
   StyleSheet,
@@ -172,6 +172,27 @@ export default function DailyPlanScreen() {
   const [eodObstacles, setEodObstacles] = useState('');
   const [eodSuggestions, setEodSuggestions] = useState('');
   const [eodImages, setEodImages] = useState<string[]>([]);
+  const [isCapturingCheckout, setIsCapturingCheckout] = useState(false);
+  const eodShutterAnim = useRef(new Animated.Value(0)).current;
+  const eodImageScaleAnim = useRef(new Animated.Value(1)).current;
+
+  const triggerEodShutterEffect = () => {
+    eodShutterAnim.setValue(1);
+    eodImageScaleAnim.setValue(0.92);
+    Animated.parallel([
+      Animated.timing(eodShutterAnim, {
+        toValue: 0,
+        duration: 350,
+        useNativeDriver: true,
+      }),
+      Animated.spring(eodImageScaleAnim, {
+        toValue: 1,
+        friction: 5,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
 
   // ─── Role Report Switcher & Auto-Detection (SR | SS | ASM) ───
   // SS và ASM là 2 role riêng; tất cả các role còn lại (SR, SALES, PG, WAREHOUSE, ADMIN...) mặc định là SR
@@ -452,12 +473,16 @@ export default function DailyPlanScreen() {
 
   /* ─── Submit Daily Plan ─── */
   const handleSubmitPlan = async () => {
+    if (!revenueTarget.trim() || Number(revenueTarget) <= 0) {
+      Alert.alert('Thiếu thông tin', 'Vui lòng nhập Kế hoạch Doanh số Ngày (*)!');
+      return;
+    }
+
     if (
       !visitsTarget.trim() ||
       !newSkuTarget.trim() ||
       !ordersTarget.trim() ||
-      !newCustomersTarget.trim() ||
-      !revenueTarget.trim()
+      !newCustomersTarget.trim()
     ) {
       Alert.alert('Thiếu thông tin', 'Vui lòng nhập đầy đủ tất cả các mục tiêu bắt buộc.');
       return;
@@ -556,7 +581,7 @@ export default function DailyPlanScreen() {
           return;
         }
         result = await ImagePicker.launchCameraAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          mediaTypes: ['images'],
           allowsEditing: false,
           quality: 0.5,
           base64: true
@@ -568,7 +593,7 @@ export default function DailyPlanScreen() {
           return;
         }
         result = await ImagePicker.launchImageLibraryAsync({
-          mediaTypes: ImagePicker.MediaTypeOptions.Images,
+          mediaTypes: ['images'],
           allowsEditing: false,
           quality: 0.5,
           base64: true
@@ -657,8 +682,9 @@ export default function DailyPlanScreen() {
         Alert.alert('Quyền máy ảnh', 'Cần cấp quyền truy cập camera để chụp ảnh điểm danh.');
         return;
       }
+      setIsCapturingCheckout(true);
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: false,
         quality: 0.5,
         base64: true
@@ -666,13 +692,16 @@ export default function DailyPlanScreen() {
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const base64 = result.assets[0].base64;
         if (base64) {
-          setCheckoutImage(`data:image/jpeg;base64,${base64}`);
-          Toast.show({ type: 'success', text1: 'Đã chụp ảnh điểm danh ra!' });
+          const photoBase64 = `data:image/jpeg;base64,${base64}`;
+          setCheckoutImage(photoBase64);
+          triggerEodShutterEffect();
         }
       }
     } catch (e) {
       console.log('Error capturing checkout image:', e);
       Alert.alert('Lỗi', 'Không thể chụp ảnh.');
+    } finally {
+      setIsCapturingCheckout(false);
     }
   };
 
@@ -728,7 +757,7 @@ export default function DailyPlanScreen() {
         gpsAddress: addressStr,
         image: checkoutImage,
         notes: 'Chấm công ra Mobile GPS'
-      });
+      }, { timeout: 60000 });
 
       setCheckoutGpsProgress(100);
       setTimeout(async () => {
@@ -745,6 +774,16 @@ export default function DailyPlanScreen() {
 
     } catch (e: any) {
       setIsCheckoutGpsModalVisible(false);
+      try {
+        const checkRes = await api.get('/timekeeping/my-status', { timeout: 15000 });
+        if (checkRes.data?.data?.checkOutTime) {
+          Toast.show({ type: 'success', text1: 'ĐIỂM DANH RA THÀNH CÔNG!', text2: 'Máy chủ đã ghi nhận điểm danh ra.' });
+          setCheckoutImage(null);
+          setShowEodCheckout(false);
+          await fetchData();
+          return;
+        }
+      } catch { /* ignore fallback error */ }
       Alert.alert('Lỗi điểm danh ra', e?.response?.data?.message || e.message || 'Không kết nối được server.');
     }
   };
@@ -1619,23 +1658,62 @@ export default function DailyPlanScreen() {
                 Ảnh minh chứng (Bắt buộc)
               </BaseText>
               {checkoutImage ? (
-                <View style={{ width: '100%', height: 200, borderRadius: 14, overflow: 'hidden', position: 'relative' }}>
+                <View style={{ width: '100%', borderRadius: 16, backgroundColor: '#090d16', padding: 8, borderWidth: 1.5, borderColor: '#10b981', overflow: 'hidden' }}>
+                  <Animated.View style={{ width: '100%', height: 180, borderRadius: 12, overflow: 'hidden', position: 'relative', transform: [{ scale: eodImageScaleAnim }] }}>
+                    <TouchableOpacity
+                      activeOpacity={0.8}
+                      style={{ width: '100%', height: '100%' }}
+                      onPress={() => {
+                        setZoomImageUrl(checkoutImage);
+                        setZoomTitle('Ảnh điểm danh');
+                        setZoomModalVisible(true);
+                      }}
+                    >
+                      <Image source={{ uri: checkoutImage }} style={{ width: '100%', height: '100%' }} resizeMode="cover" />
+
+                      {/* Camera Shutter Flash Overlay */}
+                      <Animated.View
+                        pointerEvents="none"
+                        style={[
+                          StyleSheet.absoluteFillObject,
+                          {
+                            backgroundColor: '#FFFFFF',
+                            opacity: eodShutterAnim,
+                            zIndex: 25,
+                          }
+                        ]}
+                      />
+                    </TouchableOpacity>
+                  </Animated.View>
+
                   <TouchableOpacity
-                    activeOpacity={0.8}
-                    style={{ width: '100%', height: '100%' }}
-                    onPress={() => {
-                      setZoomImageUrl(checkoutImage);
-                      setZoomTitle('Ảnh điểm danh');
-                      setZoomModalVisible(true);
-                    }}
-                  >
-                    <Image source={{ uri: checkoutImage }} style={{ width: '100%', height: '100%' }} />
-                  </TouchableOpacity>
-                  <TouchableOpacity
-                    style={[S.actionBtn, { position: 'absolute', bottom: 10, right: 10, paddingHorizontal: 12, height: 36, borderRadius: 8, backgroundColor: 'rgba(0,0,0,0.6)' }]}
+                    style={[
+                      S.actionBtn,
+                      {
+                        alignSelf: 'flex-end',
+                        marginTop: 8,
+                        paddingHorizontal: 12,
+                        height: 32,
+                        borderRadius: 8,
+                        backgroundColor: 'rgba(255,255,255,0.15)',
+                        flexDirection: 'row',
+                        alignItems: 'center',
+                        gap: 6,
+                        opacity: isCapturingCheckout ? 0.7 : 1,
+                      },
+                    ]}
                     onPress={handleCaptureCheckoutPhoto}
+                    disabled={isCapturingCheckout}
+                    activeOpacity={0.8}
                   >
-                    <BaseText style={{ fontSize: 12, fontWeight: '700' }}>Chụp lại</BaseText>
+                    {isCapturingCheckout ? (
+                      <ActivityIndicator size="small" color="#ffffff" />
+                    ) : (
+                      <Ionicons name="refresh" size={14} color="#ffffff" />
+                    )}
+                    <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>
+                      {isCapturingCheckout ? 'Đang mở camera...' : 'Chụp lại'}
+                    </BaseText>
                   </TouchableOpacity>
                 </View>
               ) : (
@@ -1649,7 +1727,7 @@ export default function DailyPlanScreen() {
                     borderColor: '#cbd5e1',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: '#f8fafc'
+                    backgroundColor: '#f8fafc',
                   }}
                   onPress={handleCaptureCheckoutPhoto}
                 >

@@ -119,6 +119,53 @@ export default function AttendanceScreen() {
   const [capturedPhoto, setCapturedPhoto] = useState<string | null>(null);
   const [isCapturing, setIsCapturing] = useState(false);
   const [isPreviewVisible, setIsPreviewVisible] = useState(false);
+  const [aiScanning, setAiScanning] = useState(false);
+  const [aiResult, setAiResult] = useState<any>(null);
+
+  const laserAnim = useRef(new Animated.Value(0)).current;
+  const shutterAnim = useRef(new Animated.Value(0)).current;
+  const imageScaleAnim = useRef(new Animated.Value(1)).current;
+
+  const triggerShutterEffect = () => {
+    shutterAnim.setValue(1);
+    imageScaleAnim.setValue(0.92);
+    Animated.parallel([
+      Animated.timing(shutterAnim, {
+        toValue: 0,
+        duration: 350,
+        useNativeDriver: true,
+      }),
+      Animated.spring(imageScaleAnim, {
+        toValue: 1,
+        friction: 5,
+        tension: 90,
+        useNativeDriver: true,
+      }),
+    ]).start();
+  };
+
+  useEffect(() => {
+    if (aiScanning) {
+      Animated.loop(
+        Animated.sequence([
+          Animated.timing(laserAnim, {
+            toValue: 1,
+            duration: 1300,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+          Animated.timing(laserAnim, {
+            toValue: 0,
+            duration: 1300,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: true,
+          }),
+        ])
+      ).start();
+    } else {
+      laserAnim.setValue(0);
+    }
+  }, [aiScanning]);
 
   const handleCapturePhoto = async () => {
     try {
@@ -128,13 +175,41 @@ export default function AttendanceScreen() {
         return;
       }
       setIsCapturing(true);
+      setAiResult(null);
       const result = await ImagePicker.launchCameraAsync({
-        mediaTypes: ImagePicker.MediaTypeOptions.Images,
+        mediaTypes: ['images'],
         allowsEditing: false, quality: 0.4, base64: true,
       });
       if (!result.canceled && result.assets?.[0]?.base64) {
-        setCapturedPhoto(`data:image/jpeg;base64,${result.assets[0].base64}`);
-        Toast.show({ type: 'success', text1: 'Đã chụp ảnh xác minh!' });
+        const photoBase64 = `data:image/jpeg;base64,${result.assets[0].base64}`;
+        setCapturedPhoto(photoBase64);
+        triggerShutterEffect();
+        setAiScanning(true);
+        setAiResult(null);
+
+        try {
+          const aiRes = await api.post('/timekeeping/detect-uniform', { image: photoBase64 }, { timeout: 45000 });
+          if (aiRes.data?.status === 'success') {
+            setAiResult(aiRes.data.data);
+            if (aiRes.data.data?.hasUniform) {
+              Toast.show({
+                type: 'success',
+                text1: ' AI YOLO Xác Thực Đồng Phục!',
+                text2: `Đã phát hiện logo TH79 (${aiRes.data.data.confidence}%) — Tự động duyệt công`
+              });
+            } else {
+              Toast.show({
+                type: 'info',
+                text1: '⚠️ AI YOLO Thông Báo',
+                text2: 'Chưa nhận diện được logo. Đừng lo, Admin sẽ kiểm tra cho bạn!'
+              });
+            }
+          }
+        } catch (aiErr) {
+          console.log('AI detect uniform error:', aiErr);
+        } finally {
+          setAiScanning(false);
+        }
       }
     } catch { Alert.alert('Lỗi', 'Không thể mở máy ảnh.'); }
     finally { setIsCapturing(false); }
@@ -314,10 +389,16 @@ export default function AttendanceScreen() {
       } catch { /* */ }
       setGpsProgress(90);
       const endpoint = type === 'in' ? '/timekeeping/mobile-checkin' : '/timekeeping/mobile-checkout';
-      const res = await api.post(endpoint, {
-        gpsCoords: coordsStr, gpsAddress: addr, image: capturedPhoto,
-        notes: type === 'in' ? 'Chấm công Mobile GPS' : 'Chấm công ra Mobile GPS'
-      });
+      const res = await api.post(
+        endpoint,
+        {
+          gpsCoords: coordsStr,
+          gpsAddress: addr,
+          image: capturedPhoto,
+          notes: type === 'in' ? 'Chấm công Mobile GPS' : 'Chấm công ra Mobile GPS',
+        },
+        { timeout: 60000 }
+      );
       setGpsProgress(100);
       setTimeout(async () => {
         setIsGpsModalVisible(false);
@@ -333,17 +414,40 @@ export default function AttendanceScreen() {
       }, 400);
     } catch (e: any) {
       setIsGpsModalVisible(false);
+      // Double check if backend actually recorded checkin/checkout despite client-side network drop or timeout
+      try {
+        const checkStatusRes = await api.get('/timekeeping/my-status', { timeout: 15000 });
+        const latestStatus = checkStatusRes.data?.data;
+        if (latestStatus) {
+          setTodayLog(latestStatus);
+          const savedIn = type === 'in' && latestStatus?.checkInTime;
+          const savedOut = type === 'out' && latestStatus?.checkOutTime;
+          if (savedIn || savedOut) {
+            Toast.show({
+              type: 'success',
+              text1: type === 'in' ? 'CHECK-IN THÀNH CÔNG!' : 'CHECK-OUT THÀNH CÔNG!',
+              text2: 'Máy chủ đã ghi nhận dữ liệu chấm công thành công.',
+            });
+            setCapturedPhoto(null);
+            const uid = user?.id;
+            if (uid) type === 'in' ? startLiveTracking(uid) : stopLiveTracking(uid);
+            return;
+          }
+        }
+      } catch { /* Ignore status recheck errors */ }
+
       Alert.alert('Lỗi', e?.response?.data?.message || e.message || 'Không kết nối được server.');
     }
   };
 
   const handleCheckIn = () => {
-    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh cửa hàng trước khi chấm công!'); return; }
+    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh đồng phục vào ca trước khi chấm công!'); return; }
+    if (aiScanning) { Alert.alert('Đang AI quét ảnh', 'Vui lòng chờ AI nhận diện xong đồng phục!'); return; }
     runGpsFlow('in');
   };
 
   const handleCheckOut = () => {
-    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh cửa hàng trước khi chấm công ra!'); return; }
+    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh đồng phục vào ca trước khi chấm công ra!'); return; }
     Alert.alert('Xác nhận Check-out', 'Kết thúc ca làm việc hôm nay?', [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Xác nhận', style: 'destructive', onPress: () => runGpsFlow('out') }
@@ -358,16 +462,26 @@ export default function AttendanceScreen() {
   // ── Button labels & states ──────────────────────────────────────────────
   const hasPhoto = !!capturedPhoto || (hasIn && !!todayLog?.checkInImage);
   const btnState = done ? 'done' : working ? 'working' : 'idle';
-  const btnLabel = done ? 'ĐÃ HOÀN THÀNH' : working ? 'ĐÃ VÀO CA' : 'CHẤM CÔNG VÀO';
+  const btnLabel = done
+    ? 'ĐÃ HOÀN THÀNH'
+    : working
+      ? 'ĐÃ VÀO CA'
+      : aiScanning
+        ? 'ĐANG AI QUÉT...'
+        : 'CHẤM CÔNG VÀO';
+
   const btnSubLabel = done
     ? `Ra: ${todayLog?.checkOutTime || '—'}`
     : working
       ? `Vào lúc: ${todayLog?.checkInTime || '—'}`
-      : 'Nhấn để bắt đầu';
+      : aiScanning
+        ? 'Vui lòng chờ AI nhận diện logo TH79...'
+        : 'Nhấn để bắt đầu';
+
   const btnIconName: keyof typeof Ionicons.glyphMap = done ? 'checkmark-circle' : working ? 'checkmark-circle' : 'finger-print';
-  const btnColor = done ? '#86968D' : working ? BRAND.primarySoft : BRAND.primary;
-  const btnDeepColor = done ? '#5F6E66' : working ? BRAND.primary : BRAND.primaryDeep;
-  const onMainPress = (working || done) ? () => { } : handleCheckIn;
+  const btnColor = done ? '#86968D' : working ? BRAND.primarySoft : (aiScanning ? '#0284c7' : BRAND.primary);
+  const btnDeepColor = done ? '#5F6E66' : working ? BRAND.primary : (aiScanning ? '#0369a1' : BRAND.primaryDeep);
+  const onMainPress = (working || done || aiScanning) ? () => { } : handleCheckIn;
 
   // ── Status badge info ───────────────────────────────────────────────────
   const statusLabel = done ? 'Đã hoàn thành ca' : working ? 'Đang làm việc' : 'Sẵn sàng chấm công';
@@ -481,20 +595,24 @@ export default function AttendanceScreen() {
                 onPress={onMainPress}
                 onPressIn={onBtnPressIn}
                 onPressOut={onBtnPressOut}
-                disabled={working || done}
+                disabled={working || done || aiScanning}
                 style={({ pressed }) => [
                   S.btnWrap,
                   {
                     backgroundColor: btnColor,
                     shadowColor: btnDeepColor,
-                    opacity: pressed ? 0.92 : 1,
+                    opacity: pressed ? 0.92 : (aiScanning ? 0.75 : 1),
                   },
                 ]}
               >
                 {/* Clean Inner Ring */}
                 <View style={[S.btnInner, { backgroundColor: btnDeepColor, borderColor: 'rgba(255,255,255,0.22)' }]}>
                   <Animated.View style={{ transform: [{ scale: fpScale }] }}>
-                    <Ionicons name={btnIconName} size={36} color="#FFFFFF" />
+                    {aiScanning ? (
+                      <ActivityIndicator size="small" color="#FFFFFF" />
+                    ) : (
+                      <Ionicons name={btnIconName} size={36} color="#FFFFFF" />
+                    )}
                   </Animated.View>
                 </View>
               </Pressable>
@@ -523,17 +641,17 @@ export default function AttendanceScreen() {
                 </BaseText>
               </View>
               <View style={[S.chip, {
-                backgroundColor: hasPhoto ? BRAND.successSurface : '#FDF6E3',
+                backgroundColor: aiScanning ? '#E0F2FE' : (hasPhoto ? BRAND.successSurface : '#FDF6E3'),
                 borderWidth: 1,
-                borderColor: hasPhoto ? '#BBF7D0' : '#F6E05E',
+                borderColor: aiScanning ? '#38BDF8' : (hasPhoto ? '#BBF7D0' : '#F6E05E'),
               }]}>
                 <Ionicons
-                  name={hasPhoto ? 'checkmark-circle' : 'camera-outline'}
+                  name={aiScanning ? 'sync' : (hasPhoto ? 'checkmark-circle' : 'camera-outline')}
                   size={12}
-                  color={hasPhoto ? BRAND.success : BRAND.warning}
+                  color={aiScanning ? '#0284C7' : (hasPhoto ? BRAND.success : BRAND.warning)}
                 />
-                <BaseText style={[S.chipText, { color: hasPhoto ? BRAND.success : BRAND.warning }]}>
-                  {hasPhoto ? 'Ảnh ✓' : 'Thiếu ảnh'}
+                <BaseText style={[S.chipText, { color: aiScanning ? '#0284C7' : (hasPhoto ? BRAND.success : BRAND.warning) }]}>
+                  {aiScanning ? 'AI Quét…' : (hasPhoto ? 'Ảnh ✓' : 'Thiếu ảnh')}
                 </BaseText>
               </View>
             </View>
@@ -611,7 +729,7 @@ export default function AttendanceScreen() {
               <View style={[S.sectionIconWrap, { backgroundColor: BRAND.primarySurface }]}>
                 <Ionicons name="camera" size={14} color={BRAND.primary} />
               </View>
-              <BaseText style={S.sectionTitle}>Ảnh cửa hàng</BaseText>
+              <BaseText style={S.sectionTitle}>Ảnh chụp mặc đồng phục</BaseText>
               <View style={S.requiredBadge}>
                 <BaseText style={S.requiredText}>Bắt buộc</BaseText>
               </View>
@@ -620,25 +738,109 @@ export default function AttendanceScreen() {
 
           {capturedPhoto || (hasIn && todayLog?.checkInImage) ? (
             // ── Captured state ──
-            <View style={S.cameraCaptured}>
-              <TouchableOpacity onPress={() => setIsPreviewVisible(true)} activeOpacity={0.9} style={S.cameraThumbWrap}>
-                <Image
-                  source={{ uri: capturedPhoto || getImageUrl(todayLog.checkInImage) }}
-                  style={S.cameraThumb}
-                  resizeMode="cover"
-                />
-                <View style={S.cameraVerifiedBadge}>
-                  <Ionicons name="checkmark-circle" size={14} color="#FFFFFF" />
+            <View style={{ width: '100%', borderRadius: 16, backgroundColor: '#090d16', padding: 10, borderWidth: 1.5, borderColor: aiResult?.hasUniform ? '#10b981' : (aiScanning ? '#0284c7' : '#f97316'), overflow: 'hidden' }}>
+              <Animated.View style={{ width: '100%', height: 180, borderRadius: 12, overflow: 'hidden', position: 'relative', transform: [{ scale: imageScaleAnim }] }}>
+                <TouchableOpacity onPress={() => setIsPreviewVisible(true)} activeOpacity={0.9} style={{ width: '100%', height: '100%' }}>
+                  <Image
+                    source={{ uri: capturedPhoto || getImageUrl(todayLog.checkInImage) }}
+                    style={{ width: '100%', height: '100%' }}
+                    resizeMode="cover"
+                  />
+
+                  {/* Camera Shutter Flash Overlay */}
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      ...StyleSheet.absoluteFillObject,
+                      backgroundColor: '#FFFFFF',
+                      opacity: shutterAnim,
+                      zIndex: 25,
+                    }}
+                  />
+
+                  {/* Sci-Fi HUD Viewfinder Corner Brackets */}
+                  <View style={{ position: 'absolute', top: 6, left: 6, width: 18, height: 18, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC' }} />
+                  <View style={{ position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderTopWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC' }} />
+                  <View style={{ position: 'absolute', bottom: 6, left: 6, width: 18, height: 18, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC' }} />
+                  <View style={{ position: 'absolute', bottom: 6, right: 6, width: 18, height: 18, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC' }} />
+
+                  {/* Animated Sci-Fi Laser Sweep Line */}
+                  {aiScanning && (
+                    <Animated.View
+                      style={{
+                        position: 'absolute',
+                        left: 0,
+                        right: 0,
+                        height: 3,
+                        backgroundColor: '#00FFCC',
+                        shadowColor: '#00FFCC',
+                        shadowOffset: { width: 0, height: 0 },
+                        shadowOpacity: 0.9,
+                        shadowRadius: 10,
+                        elevation: 8,
+                        transform: [{
+                          translateY: laserAnim.interpolate({
+                            inputRange: [0, 1],
+                            outputRange: [0, 175],
+                          })
+                        }]
+                      }}
+                    />
+                  )}
+                </TouchableOpacity>
+              </Animated.View>
+
+              {/* Dynamic AI Status Banner */}
+              {aiScanning ? (
+                <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: 'rgba(15, 23, 42, 0.95)', borderWidth: 1, borderColor: '#38bdf8', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <ActivityIndicator size="small" color="#38bdf8" />
+                  <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#38bdf8', flex: 1 }}>
+                    AI YOLO: Đang quét phân tích logo đồng phục TH79...
+                  </BaseText>
                 </View>
-              </TouchableOpacity>
-              <View style={{ flex: 1 }}>
-                <BaseText style={S.cameraCapturedTitle}>Đã xác minh</BaseText>
-                <BaseText style={S.cameraCapturedDesc}>
-                  Ảnh đã được lưu làm bằng chứng cho lần chấm công này.
-                </BaseText>
-                <TouchableOpacity style={S.cameraRetake} onPress={handleCapturePhoto} activeOpacity={0.8}>
-                  <Ionicons name="refresh" size={12} color={BRAND.primary} />
-                  <BaseText style={S.cameraRetakeText}>Chụp lại</BaseText>
+              ) : aiResult ? (
+                aiResult.hasUniform ? (
+                  <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#064e3b', borderWidth: 1, borderColor: '#34d399', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Ionicons name="checkmark-circle" size={18} color="#34d399" />
+                    <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#ecfdf5', flex: 1 }}>
+                      🟢  AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC ({aiResult.confidence}%) — TỰ ĐỘNG DUYỆT
+                    </BaseText>
+                  </View>
+                ) : (
+                  <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#7c2d12', borderWidth: 1, borderColor: '#fb923c', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Ionicons name="warning" size={18} color="#fdba74" />
+                    <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#fff7ed', flex: 1 }}>
+                      ⚠️  AI YOLO: Chưa nhận diện được logo. Đừng lo, Admin sẽ kiểm tra & duyệt cho bạn!
+                    </BaseText>
+                  </View>
+                )
+              ) : null}
+
+              <View style={{ flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between', marginTop: 8 }}>
+                <View style={{ flexDirection: 'row', alignItems: 'center', gap: 4, flex: 1, paddingRight: 8 }}>
+                  <Ionicons name="expand-outline" size={12} color="#94a3b8" />
+                  <BaseText style={{ fontSize: 11, color: '#94a3b8', fontStyle: 'italic' }}>
+                    Nhấn vào ảnh để xem to rõ hơn
+                  </BaseText>
+                </View>
+
+                <TouchableOpacity
+                  style={[
+                    S.cameraRetake,
+                    { marginTop: 0, opacity: (isCapturing || aiScanning) ? 0.7 : 1 }
+                  ]}
+                  onPress={handleCapturePhoto}
+                  activeOpacity={0.8}
+                  disabled={isCapturing || aiScanning}
+                >
+                  {isCapturing || aiScanning ? (
+                    <ActivityIndicator size="small" color={BRAND.primary} style={{ marginRight: 4 }} />
+                  ) : (
+                    <Ionicons name="refresh" size={12} color={BRAND.primary} />
+                  )}
+                  <BaseText style={S.cameraRetakeText}>
+                    {isCapturing ? 'Đang mở camera...' : aiScanning ? 'Đang quét AI...' : 'Chụp lại'}
+                  </BaseText>
                 </TouchableOpacity>
               </View>
             </View>
@@ -657,7 +859,7 @@ export default function AttendanceScreen() {
                   <Ionicons name="camera-outline" size={26} color={BRAND.primary} />
                 )}
               </View>
-              <BaseText style={S.cameraEmptyTitle}>Chụp ảnh cửa hàng</BaseText>
+              <BaseText style={S.cameraEmptyTitle}>Chụp ảnh đồng phục vào ca</BaseText>
               <BaseText style={S.cameraEmptyDesc}>
                 Ảnh dùng để xác minh vị trí chấm công và lưu làm minh chứng.
               </BaseText>

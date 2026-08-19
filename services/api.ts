@@ -34,7 +34,7 @@ const decryptPayload = (ciphertext: string): any => {
 // Create custom axios instance
 const api = axios.create({
   baseURL: getBaseURL(API_URL),
-  timeout: 10000,
+  timeout: 30000,
   headers: {
     'Content-Type': 'application/json',
   },
@@ -52,6 +52,7 @@ api.interceptors.request.use(
       config.headers['x-decrypt-payload'] = 'true';
       config.headers['ngrok-skip-browser-warning'] = 'true';
       config.headers['bypass-tunnel-reminder'] = 'true'; // Bypasses localtunnel warning screen
+      config.headers['x-client-platform'] = 'mobile_app';
     }
     if (__DEV__ && !config.url?.endsWith('/auth/me')) {
       console.log(`[API REQUEST] ${config.method?.toUpperCase()} ${config.url}`);

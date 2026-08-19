@@ -3,7 +3,7 @@
     "name": "DMS-WMS T&H 79",
     "slug": "appcuatoi",
     "scheme": "appcuatoi",
-    "version": "1.0.10",
+    "version": "1.0.11",
     "orientation": "portrait",
     "icon": "./assets/icons/logoapp_02.png",
     "userInterfaceStyle": "light",
