@@ -146,22 +146,25 @@ export default function AttendanceScreen() {
 
   useEffect(() => {
     if (aiScanning) {
-      Animated.loop(
+      laserAnim.setValue(0);
+      const anim = Animated.loop(
         Animated.sequence([
           Animated.timing(laserAnim, {
             toValue: 1,
-            duration: 1300,
+            duration: 1200,
             easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
+            useNativeDriver: false,
           }),
           Animated.timing(laserAnim, {
             toValue: 0,
-            duration: 1300,
+            duration: 1200,
             easing: Easing.inOut(Easing.ease),
-            useNativeDriver: true,
+            useNativeDriver: false,
           }),
         ])
-      ).start();
+      );
+      anim.start();
+      return () => anim.stop();
     } else {
       laserAnim.setValue(0);
     }
@@ -175,6 +178,7 @@ export default function AttendanceScreen() {
         return;
       }
       setIsCapturing(true);
+      setCapturedPhoto(null);
       setAiResult(null);
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
@@ -187,15 +191,20 @@ export default function AttendanceScreen() {
         setAiScanning(true);
         setAiResult(null);
 
+        const startTime = Date.now();
         try {
           const aiRes = await api.post('/timekeeping/detect-uniform', { image: photoBase64 }, { timeout: 45000 });
+          const elapsed = Date.now() - startTime;
+          if (elapsed < 1800) {
+            await new Promise((resolve) => setTimeout(resolve, 1800 - elapsed));
+          }
           if (aiRes.data?.status === 'success') {
             setAiResult(aiRes.data.data);
             if (aiRes.data.data?.hasUniform) {
               Toast.show({
                 type: 'success',
-                text1: ' AI YOLO Xác Thực Đồng Phục!',
-                text2: `Đã phát hiện logo TH79 (${aiRes.data.data.confidence}%) — Tự động duyệt công`
+                text1: '✅ AI YOLO: Đã xác thực đồng phục!',
+                text2: `Phát hiện logo TH79 (${aiRes.data.data.confidence}%). Ngày công sẽ được duyệt sau khi Check-out.`
               });
             } else {
               Toast.show({
@@ -447,7 +456,8 @@ export default function AttendanceScreen() {
   };
 
   const handleCheckOut = () => {
-    if (!capturedPhoto) { Alert.alert('Thiếu ảnh', 'Vui lòng chụp ảnh đồng phục vào ca trước khi chấm công ra!'); return; }
+    if (!capturedPhoto) { Alert.alert('Thiếu ảnh ra ca', 'Vui lòng chụp ảnh đồng phục ra ca trước khi điểm danh ra!'); return; }
+    if (aiScanning) { Alert.alert('Đang AI quét ảnh', 'Vui lòng chờ AI nhận diện xong đồng phục!'); return; }
     Alert.alert('Xác nhận Check-out', 'Kết thúc ca làm việc hôm nay?', [
       { text: 'Hủy', style: 'cancel' },
       { text: 'Xác nhận', style: 'destructive', onPress: () => runGpsFlow('out') }
@@ -549,6 +559,38 @@ export default function AttendanceScreen() {
               <BaseText style={S.dateValue}>{dateStr2}</BaseText>
             </View>
           </View>
+
+          {/* Dual AI Approval Banner */}
+          {todayLog && (
+            <View style={{ marginTop: 12, paddingTop: 10, borderTopWidth: 1, borderTopColor: '#e2e8f0' }}>
+              {todayLog.approved ? (
+                <View style={{ padding: 10, borderRadius: 10, backgroundColor: '#f0fdf4', borderWidth: 1, borderColor: '#86efac', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="checkmark-circle" size={20} color="#16a34a" />
+                  <View style={{ flex: 1 }}>
+                    <BaseText style={{ fontSize: 12, fontWeight: '800', color: '#166534' }}>🎉 DUYỆT TỰ ĐỘNG CẢ NGÀY</BaseText>
+                    <BaseText style={{ fontSize: 10.5, color: '#15803d', fontWeight: '600', marginTop: 1 }}>Cả Check-in & Check-out đều đạt chuẩn đồng phục AI</BaseText>
+                  </View>
+                </View>
+              ) : todayLog.checkOutTime ? (
+                <View style={{ padding: 10, borderRadius: 10, backgroundColor: '#fffbeb', borderWidth: 1, borderColor: '#fde68a', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                  <Ionicons name="warning" size={20} color="#d97706" />
+                  <View style={{ flex: 1 }}>
+                    <BaseText style={{ fontSize: 12, fontWeight: '800', color: '#b45309' }}>⚠️ CHỜ QUẢN LÝ DUYỆT CÔNG</BaseText>
+                    <BaseText style={{ fontSize: 10.5, color: '#d97706', fontWeight: '600', marginTop: 1 }}>Cần Cả Check-in & Check-out đạt AI (hoặc Quản lý duyệt tay)</BaseText>
+                  </View>
+                </View>
+              ) : (
+                <View style={{ padding: 8, borderRadius: 8, backgroundColor: '#f8fafc', borderWidth: 1, borderColor: '#e2e8f0', flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' }}>
+                  <BaseText style={{ fontSize: 11, color: '#64748b', fontWeight: '600' }}>
+                    AI Check-in: {todayLog.aiCheckInApproved ? '🟢 ĐÃ ĐẠT' : '🟠 CHỜ XEM XÉT'}
+                  </BaseText>
+                  <BaseText style={{ fontSize: 11, color: '#94a3b8', fontStyle: 'italic' }}>
+                    Check-out: Chưa thực hiện
+                  </BaseText>
+                </View>
+              )}
+            </View>
+          )}
         </View>
 
         {/* ════════════════ ATTENDANCE CONTROL PANEL ════════════════ */}
@@ -765,28 +807,29 @@ export default function AttendanceScreen() {
                   <View style={{ position: 'absolute', bottom: 6, right: 6, width: 18, height: 18, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC' }} />
 
                   {/* Animated Sci-Fi Laser Sweep Line */}
-                  {aiScanning && (
-                    <Animated.View
-                      style={{
-                        position: 'absolute',
-                        left: 0,
-                        right: 0,
-                        height: 3,
-                        backgroundColor: '#00FFCC',
-                        shadowColor: '#00FFCC',
-                        shadowOffset: { width: 0, height: 0 },
-                        shadowOpacity: 0.9,
-                        shadowRadius: 10,
-                        elevation: 8,
-                        transform: [{
-                          translateY: laserAnim.interpolate({
-                            inputRange: [0, 1],
-                            outputRange: [0, 175],
-                          })
-                        }]
-                      }}
-                    />
-                  )}
+                  <Animated.View
+                    pointerEvents="none"
+                    style={{
+                      position: 'absolute',
+                      left: 0,
+                      right: 0,
+                      height: 3,
+                      backgroundColor: '#00FFCC',
+                      shadowColor: '#00FFCC',
+                      shadowOffset: { width: 0, height: 0 },
+                      shadowOpacity: 0.9,
+                      shadowRadius: 10,
+                      elevation: 8,
+                      zIndex: 20,
+                      opacity: aiScanning ? 1 : 0,
+                      transform: [{
+                        translateY: laserAnim.interpolate({
+                          inputRange: [0, 1],
+                          outputRange: [0, 175],
+                        })
+                      }]
+                    }}
+                  />
                 </TouchableOpacity>
               </Animated.View>
 
@@ -803,7 +846,7 @@ export default function AttendanceScreen() {
                   <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#064e3b', borderWidth: 1, borderColor: '#34d399', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
                     <Ionicons name="checkmark-circle" size={18} color="#34d399" />
                     <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#ecfdf5', flex: 1 }}>
-                      🟢  AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC ({aiResult.confidence}%) — TỰ ĐỘNG DUYỆT
+                      🟢  AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC ({aiResult.confidence}%)
                     </BaseText>
                   </View>
                 ) : (

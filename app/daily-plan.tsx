@@ -175,6 +175,7 @@ export default function DailyPlanScreen() {
   const [isCapturingCheckout, setIsCapturingCheckout] = useState(false);
   const eodShutterAnim = useRef(new Animated.Value(0)).current;
   const eodImageScaleAnim = useRef(new Animated.Value(1)).current;
+  const eodLaserAnim = useRef(new Animated.Value(0)).current;
 
   const triggerEodShutterEffect = () => {
     eodShutterAnim.setValue(1);
@@ -193,6 +194,32 @@ export default function DailyPlanScreen() {
       }),
     ]).start();
   };
+
+  useEffect(() => {
+    if (isCheckoutAiScanning) {
+      eodLaserAnim.setValue(0);
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(eodLaserAnim, {
+            toValue: 1,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+          Animated.timing(eodLaserAnim, {
+            toValue: 0,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    } else {
+      eodLaserAnim.setValue(0);
+    }
+  }, [isCheckoutAiScanning]);
 
   // ─── Role Report Switcher & Auto-Detection (SR | SS | ASM) ───
   // SS và ASM là 2 role riêng; tất cả các role còn lại (SR, SALES, PG, WAREHOUSE, ADMIN...) mặc định là SR
@@ -229,6 +256,8 @@ export default function DailyPlanScreen() {
   // ─── Form 4: EOD Check-out / Timekeeping states ───
   const [showEodCheckout, setShowEodCheckout] = useState(false);
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null);
+  const [isCheckoutAiScanning, setIsCheckoutAiScanning] = useState(false);
+  const [checkoutAiResult, setCheckoutAiResult] = useState<any>(null);
   const [checkoutGpsText, setCheckoutGpsText] = useState('Đang xác định vị trí...');
   const [checkoutGpsCoords, setCheckoutGpsCoords] = useState('');
   const [checkoutGpsProgress, setCheckoutGpsProgress] = useState(0);
@@ -345,9 +374,9 @@ export default function DailyPlanScreen() {
   };
 
   /* ─── Fetch data ─── */
-  const fetchData = async () => {
+  const fetchData = async (showLoading = false) => {
     try {
-      setLoading(true);
+      if (showLoading) setLoading(true);
       const [planRes, logRes, routesRes, midDayRes, eodRes] = await Promise.all([
         api.get('/sales/daily-plan/today'),
         api.get('/timekeeping/my-status'),
@@ -468,7 +497,7 @@ export default function DailyPlanScreen() {
   };
 
   useEffect(() => {
-    fetchData();
+    fetchData(true);
   }, []);
 
   /* ─── Submit Daily Plan ─── */
@@ -683,6 +712,8 @@ export default function DailyPlanScreen() {
         return;
       }
       setIsCapturingCheckout(true);
+      setCheckoutImage(null);
+      setCheckoutAiResult(null);
       const result = await ImagePicker.launchCameraAsync({
         mediaTypes: ['images'],
         allowsEditing: false,
@@ -695,6 +726,37 @@ export default function DailyPlanScreen() {
           const photoBase64 = `data:image/jpeg;base64,${base64}`;
           setCheckoutImage(photoBase64);
           triggerEodShutterEffect();
+          setIsCheckoutAiScanning(true);
+          setCheckoutAiResult(null);
+
+          const startTime = Date.now();
+          try {
+            const aiRes = await api.post('/timekeeping/detect-uniform', { image: photoBase64 }, { timeout: 45000 });
+            const elapsed = Date.now() - startTime;
+            if (elapsed < 1800) {
+              await new Promise((resolve) => setTimeout(resolve, 1800 - elapsed));
+            }
+            if (aiRes.data?.status === 'success') {
+              setCheckoutAiResult(aiRes.data.data);
+              if (aiRes.data.data?.hasUniform) {
+                Toast.show({
+                  type: 'success',
+                  text1: '✅ AI YOLO: Đã xác thực đồng phục Ra Ca!',
+                  text2: `Phát hiện logo TH79 (${aiRes.data.data.confidence}%).`
+                });
+              } else {
+                Toast.show({
+                  type: 'info',
+                  text1: '⚠️ AI YOLO Thông Báo',
+                  text2: 'Chưa nhận diện được logo. Đừng lo, Admin sẽ kiểm tra cho bạn!'
+                });
+              }
+            }
+          } catch (aiErr) {
+            console.log('AI detect uniform checkout error:', aiErr);
+          } finally {
+            setIsCheckoutAiScanning(false);
+          }
         }
       }
     } catch (e) {
@@ -706,6 +768,11 @@ export default function DailyPlanScreen() {
   };
 
   const handleExecuteCheckout = async () => {
+    if (isCheckoutAiScanning) {
+      Alert.alert('AI Đang Quét', 'AI đang tiến hành phân tích nhận diện đồng phục TH79. Vui lòng đợi trong giây lát!');
+      return;
+    }
+
     const curHour = new Date().getHours();
     const curMin = new Date().getMinutes();
     if (curHour > 18 || (curHour === 18 && curMin > 30)) {
@@ -1658,14 +1725,14 @@ export default function DailyPlanScreen() {
                 Ảnh minh chứng (Bắt buộc)
               </BaseText>
               {checkoutImage ? (
-                <View style={{ width: '100%', borderRadius: 16, backgroundColor: '#090d16', padding: 8, borderWidth: 1.5, borderColor: '#10b981', overflow: 'hidden' }}>
+                <View style={{ width: '100%', borderRadius: 16, backgroundColor: '#090d16', padding: 8, borderWidth: 1.5, borderColor: checkoutAiResult?.hasUniform ? '#10b981' : (isCheckoutAiScanning ? '#0284c7' : '#f97316'), overflow: 'hidden' }}>
                   <Animated.View style={{ width: '100%', height: 180, borderRadius: 12, overflow: 'hidden', position: 'relative', transform: [{ scale: eodImageScaleAnim }] }}>
                     <TouchableOpacity
                       activeOpacity={0.8}
                       style={{ width: '100%', height: '100%' }}
                       onPress={() => {
                         setZoomImageUrl(checkoutImage);
-                        setZoomTitle('Ảnh điểm danh');
+                        setZoomTitle('Ảnh điểm danh ra ca');
                         setZoomModalVisible(true);
                       }}
                     >
@@ -1683,8 +1750,65 @@ export default function DailyPlanScreen() {
                           }
                         ]}
                       />
+
+                      {/* Sci-Fi HUD Viewfinder Corner Brackets */}
+                      <View style={{ position: 'absolute', top: 6, left: 6, width: 18, height: 18, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC' }} />
+                      <View style={{ position: 'absolute', top: 6, right: 6, width: 18, height: 18, borderTopWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC' }} />
+                      <View style={{ position: 'absolute', bottom: 6, left: 6, width: 18, height: 18, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC' }} />
+                      <View style={{ position: 'absolute', bottom: 6, right: 6, width: 18, height: 18, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC' }} />
+
+                      {/* Animated Sci-Fi Laser Sweep Line */}
+                      <Animated.View
+                        pointerEvents="none"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          height: 3,
+                          backgroundColor: '#00FFCC',
+                          shadowColor: '#00FFCC',
+                          shadowOffset: { width: 0, height: 0 },
+                          shadowOpacity: 0.9,
+                          shadowRadius: 10,
+                          elevation: 8,
+                          zIndex: 20,
+                          opacity: isCheckoutAiScanning ? 1 : 0,
+                          transform: [{
+                            translateY: eodLaserAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, 175],
+                            })
+                          }]
+                        }}
+                      />
                     </TouchableOpacity>
                   </Animated.View>
+
+                  {/* Dynamic AI Status Banner */}
+                  {isCheckoutAiScanning ? (
+                    <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: 'rgba(15, 23, 42, 0.95)', borderWidth: 1, borderColor: '#38bdf8', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                      <ActivityIndicator size="small" color="#38bdf8" />
+                      <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#38bdf8', flex: 1 }}>
+                        AI YOLO: Đang quét phân tích logo đồng phục TH79 (Ra ca)...
+                      </BaseText>
+                    </View>
+                  ) : checkoutAiResult ? (
+                    checkoutAiResult.hasUniform ? (
+                      <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#064e3b', borderWidth: 1, borderColor: '#34d399', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Ionicons name="checkmark-circle" size={18} color="#34d399" />
+                        <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#ecfdf5', flex: 1 }}>
+                          🟢 AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC ({checkoutAiResult.confidence}%)
+                        </BaseText>
+                      </View>
+                    ) : (
+                      <View style={{ marginTop: 8, padding: 10, borderRadius: 10, backgroundColor: '#7c2d12', borderWidth: 1, borderColor: '#fb923c', flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <Ionicons name="warning" size={18} color="#fdba74" />
+                        <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#fff7ed', flex: 1 }}>
+                          ⚠️ AI YOLO: Chưa nhận diện được logo. Đừng lo, Admin sẽ kiểm tra & duyệt cho bạn!
+                        </BaseText>
+                      </View>
+                    )
+                  ) : null}
 
                   <TouchableOpacity
                     style={[
@@ -1699,20 +1823,20 @@ export default function DailyPlanScreen() {
                         flexDirection: 'row',
                         alignItems: 'center',
                         gap: 6,
-                        opacity: isCapturingCheckout ? 0.7 : 1,
+                        opacity: (isCapturingCheckout || isCheckoutAiScanning) ? 0.7 : 1,
                       },
                     ]}
                     onPress={handleCaptureCheckoutPhoto}
-                    disabled={isCapturingCheckout}
+                    disabled={isCapturingCheckout || isCheckoutAiScanning}
                     activeOpacity={0.8}
                   >
-                    {isCapturingCheckout ? (
+                    {isCapturingCheckout || isCheckoutAiScanning ? (
                       <ActivityIndicator size="small" color="#ffffff" />
                     ) : (
                       <Ionicons name="refresh" size={14} color="#ffffff" />
                     )}
                     <BaseText style={{ fontSize: 12, fontWeight: '700', color: '#ffffff' }}>
-                      {isCapturingCheckout ? 'Đang mở camera...' : 'Chụp lại'}
+                      {isCapturingCheckout ? 'Đang mở camera...' : (isCheckoutAiScanning ? 'Đang quét AI...' : 'Chụp lại')}
                     </BaseText>
                   </TouchableOpacity>
                 </View>
@@ -1724,17 +1848,29 @@ export default function DailyPlanScreen() {
                     borderRadius: 14,
                     borderWidth: 1.5,
                     borderStyle: 'dashed',
-                    borderColor: '#cbd5e1',
+                    borderColor: isCapturingCheckout ? '#38bdf8' : '#cbd5e1',
                     alignItems: 'center',
                     justifyContent: 'center',
-                    backgroundColor: '#f8fafc',
+                    backgroundColor: isCapturingCheckout ? '#f0f9ff' : '#f8fafc',
                   }}
                   onPress={handleCaptureCheckoutPhoto}
+                  disabled={isCapturingCheckout}
                 >
-                  <Ionicons name="camera" size={36} color="#94a3b8" />
-                  <BaseText style={{ fontSize: 13, color: '#94a3b8', marginTop: 8, fontWeight: '600' }}>
-                    Chụp ảnh cửa hàng ra ca
-                  </BaseText>
+                  {isCapturingCheckout ? (
+                    <View style={{ alignItems: 'center', justifyContent: 'center', gap: 10 }}>
+                      <ActivityIndicator size="large" color={colors.primary} />
+                      <BaseText style={{ fontSize: 13, color: colors.primary, fontWeight: '700' }}>
+                        Đang xử lý ảnh & chuẩn bị quét AI...
+                      </BaseText>
+                    </View>
+                  ) : (
+                    <>
+                      <Ionicons name="camera" size={36} color="#94a3b8" />
+                      <BaseText style={{ fontSize: 13, color: '#94a3b8', marginTop: 8, fontWeight: '600' }}>
+                        Chụp ảnh cửa hàng ra ca
+                      </BaseText>
+                    </>
+                  )}
                 </TouchableOpacity>
               )}
             </View>
@@ -1742,7 +1878,7 @@ export default function DailyPlanScreen() {
             {/* Fingerprint Button Container with pulse and radar ripple effects */}
             <View style={{ width: 160, height: 160, alignItems: 'center', justifyContent: 'center', position: 'relative', marginBottom: 12 }}>
               {/* Radar Ripple behind the button */}
-              {checkoutImage ? (
+              {checkoutImage && !isCheckoutAiScanning ? (
                 <Animated.View
                   style={{
                     position: 'absolute',
@@ -1756,7 +1892,7 @@ export default function DailyPlanScreen() {
                 />
               ) : null}
 
-              <Animated.View style={{ transform: [{ scale: checkoutImage ? pulseAnim : 1 }] }}>
+              <Animated.View style={{ transform: [{ scale: (checkoutImage && !isCheckoutAiScanning) ? pulseAnim : 1 }] }}>
                 <TouchableOpacity
                   style={[
                     S.lockIconWrapper,
@@ -1764,30 +1900,41 @@ export default function DailyPlanScreen() {
                       width: 110,
                       height: 110,
                       borderRadius: 55,
-                      backgroundColor: checkoutImage ? colors.primary + '15' : '#e2e8f0',
+                      backgroundColor: isCheckoutAiScanning
+                        ? '#0284c715'
+                        : (checkoutImage ? colors.primary + '15' : '#e2e8f0'),
                       borderWidth: 2,
-                      borderColor: checkoutImage ? colors.primary : '#cbd5e1',
+                      borderColor: isCheckoutAiScanning
+                        ? '#0284c7'
+                        : (checkoutImage ? colors.primary : '#cbd5e1'),
                       marginBottom: 0,
+                      opacity: isCheckoutAiScanning ? 0.7 : 1,
                     }
                   ]}
                   onPress={handleExecuteCheckout}
-                  disabled={!checkoutImage}
+                  disabled={!checkoutImage || isCheckoutAiScanning}
                   activeOpacity={0.8}
                 >
-                  <Ionicons
-                    name="finger-print"
-                    size={48}
-                    color={checkoutImage ? colors.primary : '#94a3b8'}
-                  />
+                  {isCheckoutAiScanning ? (
+                    <ActivityIndicator size="large" color="#0284c7" />
+                  ) : (
+                    <Ionicons
+                      name="finger-print"
+                      size={48}
+                      color={checkoutImage ? colors.primary : '#94a3b8'}
+                    />
+                  )}
                 </TouchableOpacity>
               </Animated.View>
             </View>
 
-            <BaseText style={[S.lockTitle, { fontSize: 14, color: checkoutImage ? '#0f172a' : '#94a3b8' }]}>
-              {checkoutImage ? 'CHECK OUT' : 'Chụp ảnh để kích hoạt vân tay'}
+            <BaseText style={[S.lockTitle, { fontSize: 14, color: isCheckoutAiScanning ? '#0284c7' : (checkoutImage ? '#0f172a' : '#94a3b8') }]}>
+              {isCheckoutAiScanning ? '⏳ ĐANG QUÉT AI...' : (checkoutImage ? 'CHECK OUT' : 'Chụp ảnh để kích hoạt vân tay')}
             </BaseText>
-            <BaseText style={{ fontSize: 12, color: '#64748b', marginTop: 4 }}>
-              {checkoutImage ? 'Chạm vân tay để hoàn thành ca làm việc' : 'Yêu cầu 1 ảnh minh chứng'}
+            <BaseText style={{ fontSize: 12, color: isCheckoutAiScanning ? '#0284c7' : '#64748b', marginTop: 4, fontWeight: isCheckoutAiScanning ? '600' : '400' }}>
+              {isCheckoutAiScanning
+                ? 'Vui lòng chờ AI hoàn tất phân tích đồng phục'
+                : (checkoutImage ? 'Chạm vân tay để hoàn thành ca làm việc' : 'Yêu cầu 1 ảnh minh chứng')}
             </BaseText>
 
             {/* Current Position GPS */}
@@ -1893,6 +2040,48 @@ export default function DailyPlanScreen() {
                 </View>
               </View>
             </View>
+
+            {/* Dual AI Uniform Scan Approval Banner */}
+            {todayLog ? (
+              <View style={{ width: '100%', marginBottom: 16 }}>
+                {/* Overall status */}
+                {todayLog.approved ? (
+                  <View style={{ padding: 14, borderRadius: 14, backgroundColor: '#f0fdf4', borderWidth: 1.5, borderColor: '#86efac', flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <Ionicons name="checkmark-circle" size={26} color="#16a34a" />
+                    <View style={{ flex: 1 }}>
+                      <BaseText style={{ fontSize: 13.5, fontWeight: '800', color: '#166534' }}>🎉 NGÀY CÔNG ĐÃ ĐƯỢC DUYỆT</BaseText>
+                      <BaseText style={{ fontSize: 11, color: '#15803d', fontWeight: '600', marginTop: 2 }}>AI đã xác thực đồng phục cả đầu ngày & cuối ngày thành công</BaseText>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ padding: 14, borderRadius: 14, backgroundColor: '#fffbeb', borderWidth: 1.5, borderColor: '#fde68a', flexDirection: 'row', alignItems: 'center', gap: 10, marginBottom: 10 }}>
+                    <Ionicons name="warning" size={26} color="#d97706" />
+                    <View style={{ flex: 1 }}>
+                      <BaseText style={{ fontSize: 13.5, fontWeight: '800', color: '#b45309' }}>⚠️ NGÀY CÔNG CHỜ DUYỆT THỦ CÔNG</BaseText>
+                      <BaseText style={{ fontSize: 11, color: '#d97706', fontWeight: '600', marginTop: 2 }}>Quản lý / Admin sẽ xem xét và duyệt ngày công cho bạn</BaseText>
+                    </View>
+                  </View>
+                )}
+
+                {/* Detail: Check-in & Check-out AI scan results */}
+                <View style={{ flexDirection: 'row', gap: 8 }}>
+                  <View style={{ flex: 1, padding: 10, borderRadius: 10, backgroundColor: todayLog.aiCheckInApproved ? '#f0fdf4' : '#fff7ed', borderWidth: 1, borderColor: todayLog.aiCheckInApproved ? '#86efac' : '#fed7aa', alignItems: 'center' }}>
+                    <Ionicons name={todayLog.aiCheckInApproved ? 'checkmark-circle' : 'warning'} size={20} color={todayLog.aiCheckInApproved ? '#16a34a' : '#f97316'} />
+                    <BaseText style={{ fontSize: 11, fontWeight: '800', color: todayLog.aiCheckInApproved ? '#166534' : '#c2410c', marginTop: 4, textAlign: 'center' }}>AI Check-in</BaseText>
+                    <BaseText style={{ fontSize: 10, color: todayLog.aiCheckInApproved ? '#15803d' : '#ea580c', fontWeight: '600', marginTop: 2, textAlign: 'center' }}>
+                      {todayLog.aiCheckInApproved ? `✓ Đạt (${todayLog.aiCheckInConfidence || '--'}%)` : '✗ Chưa đạt'}
+                    </BaseText>
+                  </View>
+                  <View style={{ flex: 1, padding: 10, borderRadius: 10, backgroundColor: todayLog.aiCheckOutApproved ? '#f0fdf4' : '#fff7ed', borderWidth: 1, borderColor: todayLog.aiCheckOutApproved ? '#86efac' : '#fed7aa', alignItems: 'center' }}>
+                    <Ionicons name={todayLog.aiCheckOutApproved ? 'checkmark-circle' : 'warning'} size={20} color={todayLog.aiCheckOutApproved ? '#16a34a' : '#f97316'} />
+                    <BaseText style={{ fontSize: 11, fontWeight: '800', color: todayLog.aiCheckOutApproved ? '#166534' : '#c2410c', marginTop: 4, textAlign: 'center' }}>AI Check-out</BaseText>
+                    <BaseText style={{ fontSize: 10, color: todayLog.aiCheckOutApproved ? '#15803d' : '#ea580c', fontWeight: '600', marginTop: 2, textAlign: 'center' }}>
+                      {todayLog.aiCheckOutApproved ? `✓ Đạt (${todayLog.aiCheckOutConfidence || '--'}%)` : '✗ Chưa đạt'}
+                    </BaseText>
+                  </View>
+                </View>
+              </View>
+            ) : null}
 
             {/* Vị trí ra ca GPS (Precise checkout position) */}
             {todayLog?.checkOutAddress ? (
