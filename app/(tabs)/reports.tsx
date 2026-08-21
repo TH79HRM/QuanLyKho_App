@@ -13,6 +13,8 @@ import {
   Modal,
   KeyboardAvoidingView,
   Platform,
+  Animated,
+  Easing,
 } from 'react-native';
 import { useSafeAreaInsets } from 'react-native-safe-area-context';
 import { Ionicons } from '@expo/vector-icons';
@@ -54,9 +56,12 @@ interface CheckInPoint {
   longitude: number;
   address: string;
   image: string;
-  note?: string;
   createdAt: string;
   customerName?: string;
+  note?: string;
+  aiApproved?: boolean;
+  aiStatus?: string;
+  aiConfidence?: number;
 }
 
 const getFullImageUrl = (path: string | null | undefined) => {
@@ -100,13 +105,43 @@ export default function ReportsScreen() {
   // Selected check-in point
   const [selectedPoint, setSelectedPoint] = useState<CheckInPoint | null>(null);
 
-  // Check-in Modal Form
+  // Check-in Modal Form & AI states
   const [checkInModalVisible, setCheckInModalVisible] = useState(false);
   const [customerNameInput, setCustomerNameInput] = useState('');
   const [checkInNoteInput, setCheckInNoteInput] = useState('');
   const [checkInImageUri, setCheckInImageUri] = useState<string | null>(null);
   const [currentCoords, setCurrentCoords] = useState<{ latitude: number; longitude: number; address: string } | null>(null);
   const [gettingLocation, setGettingLocation] = useState(false);
+  const [isAiScanning, setIsAiScanning] = useState(false);
+  const [aiResult, setAiResult] = useState<{ hasUniform: boolean; confidence: number } | null>(null);
+  const [todayLog, setTodayLog] = useState<any>(null);
+  const laserAnim = useRef(new Animated.Value(0)).current;
+
+  useEffect(() => {
+    if (isAiScanning) {
+      laserAnim.setValue(0);
+      const anim = Animated.loop(
+        Animated.sequence([
+          Animated.timing(laserAnim, {
+            toValue: 1,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+          Animated.timing(laserAnim, {
+            toValue: 0,
+            duration: 1200,
+            easing: Easing.inOut(Easing.ease),
+            useNativeDriver: false,
+          }),
+        ])
+      );
+      anim.start();
+      return () => anim.stop();
+    } else {
+      laserAnim.setValue(0);
+    }
+  }, [isAiScanning]);
 
   // Map Default Region (TP.HCM / Hanoi default fallback)
   const [currentRegion, setCurrentRegion] = useState({
@@ -116,11 +151,15 @@ export default function ReportsScreen() {
     longitudeDelta: 0.05,
   });
 
-  // Fetch today's check-ins from backend
+  // Fetch today's check-ins & overall timekeeping status from backend
   const fetchTodayCheckIns = async (showLoader = true) => {
     if (showLoader) setLoading(true);
     try {
-      const response = await api.get('/gps-checkin/my-route');
+      const [response, statusRes] = await Promise.all([
+        api.get('/gps-checkin/my-route'),
+        api.get('/timekeeping/my-status').catch(() => null),
+      ]);
+
       if (response.data?.status === 'success') {
         const fetchedData: CheckInPoint[] = response.data.data || [];
         setCheckIns(fetchedData);
@@ -137,6 +176,10 @@ export default function ReportsScreen() {
           setCurrentRegion(newRegion);
           mapRef.current?.animateToRegion(newRegion, 1000);
         }
+      }
+
+      if (statusRes?.data?.status === 'success') {
+        setTodayLog(statusRes.data.data);
       }
     } catch (err: any) {
       console.warn('Lỗi tải lộ trình GPS:', err?.message || err);
@@ -201,6 +244,8 @@ export default function ReportsScreen() {
     setCustomerNameInput('');
     setCheckInNoteInput('');
     setCheckInImageUri(null);
+    setAiResult(null);
+    setIsAiScanning(false);
     setCurrentCoords(null);
     setCheckInModalVisible(true);
     setGettingLocation(true);
@@ -245,7 +290,7 @@ export default function ReportsScreen() {
     setGettingLocation(false);
   };
 
-  // Capture image using Camera
+  // Capture image using Camera & trigger AI uniform scan
   const handleTakePicture = async () => {
     try {
       const permissionResult = await ImagePicker.requestCameraPermissionsAsync();
@@ -258,20 +303,56 @@ export default function ReportsScreen() {
         return;
       }
 
+      setCheckInImageUri(null);
+      setAiResult(null);
+
       const result = await ImagePicker.launchCameraAsync({
         cameraType: ImagePicker.CameraType.front,
         allowsEditing: true,
         aspect: [4, 3],
-        quality: 0.3,
+        quality: 0.4,
         base64: true,
       });
 
       if (!result.canceled && result.assets && result.assets.length > 0) {
         const asset = result.assets[0];
-        if (asset.base64) {
-          setCheckInImageUri(`data:image/jpeg;base64,${asset.base64}`);
-        } else {
-          setCheckInImageUri(asset.uri);
+        const photoBase64 = asset.base64
+          ? `data:image/jpeg;base64,${asset.base64}`
+          : asset.uri;
+
+        setCheckInImageUri(photoBase64);
+
+        // Run AI uniform scan
+        setIsAiScanning(true);
+        setAiResult(null);
+
+        const startTime = Date.now();
+        try {
+          const aiRes = await api.post('/timekeeping/detect-uniform', { image: photoBase64 }, { timeout: 45000 });
+          const elapsed = Date.now() - startTime;
+          if (elapsed < 1800) {
+            await new Promise((r) => setTimeout(r, 1800 - elapsed));
+          }
+          if (aiRes.data?.status === 'success') {
+            setAiResult(aiRes.data.data);
+            if (aiRes.data.data?.hasUniform) {
+              Toast.show({
+                type: 'success',
+                text1: '🟢 AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC',
+                text2: `Độ tin cậy: ${aiRes.data.data.confidence}%`,
+              });
+            } else {
+              Toast.show({
+                type: 'info',
+                text1: '⚠️ AI YOLO: CHƯA NHẬN DIỆN LOGO',
+                text2: 'Quản lý sẽ kiểm tra & duyệt thủ công cho bạn.',
+              });
+            }
+          }
+        } catch (aiErr) {
+          console.warn('Lỗi AI detect uniform:', aiErr);
+        } finally {
+          setIsAiScanning(false);
         }
       }
     } catch (err) {
@@ -286,6 +367,8 @@ export default function ReportsScreen() {
 
   // Submit Check-in Form
   const handleSubmitCheckIn = async () => {
+    if (isAiScanning) return;
+
     if (!customerNameInput.trim()) {
       Toast.show({
         type: 'error',
@@ -599,6 +682,37 @@ export default function ReportsScreen() {
               </View>
             </View>
 
+            {/* Daily Overall Approval Banner */}
+            {todayLog && (
+              <View style={{ paddingHorizontal: 16, paddingTop: 10 }}>
+                {todayLog.approved ? (
+                  <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#86EFAC', borderRadius: 10, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Ionicons name="checkmark-circle" size={20} color="#16A34A" />
+                    <View style={{ flex: 1 }}>
+                      <BaseText style={{ color: '#166534', fontSize: 12, fontWeight: '700' }}>
+                        🎉 DUYỆT TỰ ĐỘNG CẢ NGÀY
+                      </BaseText>
+                      <BaseText style={{ color: '#15803D', fontSize: 11, fontWeight: '500' }}>
+                        Tất cả điểm check-in & ca làm việc đều đạt chuẩn đồng phục AI
+                      </BaseText>
+                    </View>
+                  </View>
+                ) : (
+                  <View style={{ backgroundColor: '#FFFBEB', borderWidth: 1, borderColor: '#FDE68A', borderRadius: 10, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                    <Ionicons name="warning" size={20} color="#D97706" />
+                    <View style={{ flex: 1 }}>
+                      <BaseText style={{ color: '#B45309', fontSize: 12, fontWeight: '700' }}>
+                        ⚠️ CHƯA TỰ ĐỘNG DUYỆT CÔNG
+                      </BaseText>
+                      <BaseText style={{ color: '#D97706', fontSize: 11, fontWeight: '500' }}>
+                        Cần tất cả điểm check-in và ca làm việc đạt AI (hoặc chờ Quản lý duyệt)
+                      </BaseText>
+                    </View>
+                  </View>
+                )}
+              </View>
+            )}
+
             {loading ? (
               <View style={styles.loaderBox}>
                 <ActivityIndicator size="small" color={colors.primary} />
@@ -654,6 +768,22 @@ export default function ReportsScreen() {
                               {item.customerName || `Điểm ghé thăm #${index + 1}`}
                             </BaseText>
                             <BaseText style={styles.timeTag}>{formatTime(item.createdAt)}</BaseText>
+                          </View>
+
+                          <View style={{ flexDirection: 'row', alignItems: 'center', gap: 6, marginTop: 3, flexWrap: 'wrap' }}>
+                            {item.aiApproved ? (
+                              <View style={{ backgroundColor: '#F0FDF4', borderWidth: 1, borderColor: '#BBF7D0', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+                                <BaseText style={{ color: '#15803D', fontSize: 10, fontWeight: '600' }}>
+                                  🟢 AI: ĐÃ XÁC THỰC ({item.aiConfidence || 90}%)
+                                </BaseText>
+                              </View>
+                            ) : (
+                              <View style={{ backgroundColor: '#FFF7ED', borderWidth: 1, borderColor: '#FED7AA', borderRadius: 6, paddingHorizontal: 6, paddingVertical: 2 }}>
+                                <BaseText style={{ color: '#C2410C', fontSize: 10, fontWeight: '600' }}>
+                                  ⚠️ AI: CHƯA ĐẠT LOGO
+                                </BaseText>
+                              </View>
+                            )}
                           </View>
 
                           <BaseText style={styles.addressText} numberOfLines={2}>
@@ -754,19 +884,106 @@ export default function ReportsScreen() {
                 />
               </View>
 
-              {/* Image Photo Capture Box */}
+              {/* Image Photo Capture Box with Sci-Fi AI Scanning Effect */}
               <View style={styles.inputGroup}>
                 <BaseText style={styles.inputLabel}>Hình ảnh thực tế check-in *</BaseText>
                 {checkInImageUri ? (
-                  <View style={styles.imagePreviewContainer}>
-                    <Image source={{ uri: checkInImageUri }} style={styles.imagePreview} />
-                    <TouchableOpacity
-                      style={styles.retakeBtn}
-                      onPress={handleTakePicture}
-                    >
-                      <Ionicons name="camera-reverse" size={18} color="#ffffff" />
-                      <BaseText style={styles.retakeBtnText}>Chụp lại</BaseText>
-                    </TouchableOpacity>
+                  <View style={{ gap: 8 }}>
+                    <View style={{
+                      position: 'relative',
+                      width: '100%',
+                      height: 200,
+                      borderRadius: 12,
+                      overflow: 'hidden',
+                      backgroundColor: '#0F172A',
+                      borderWidth: 2,
+                      borderColor: aiResult?.hasUniform ? '#10B981' : (isAiScanning ? '#38BDF8' : '#F97316'),
+                      justifyContent: 'center',
+                      alignItems: 'center'
+                    }}>
+                      <Image source={{ uri: checkInImageUri }} style={{ width: '100%', height: 200, resizeMode: 'cover' }} />
+
+                      {/* Sci-Fi HUD Viewfinder Brackets */}
+                      <View style={{ position: 'absolute', top: 8, left: 8, width: 18, height: 18, borderTopWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC', zIndex: 15 }} />
+                      <View style={{ position: 'absolute', top: 8, right: 8, width: 18, height: 18, borderTopWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC', zIndex: 15 }} />
+                      <View style={{ position: 'absolute', bottom: 8, left: 8, width: 18, height: 18, borderBottomWidth: 2.5, borderLeftWidth: 2.5, borderColor: '#00FFCC', zIndex: 15 }} />
+                      <View style={{ position: 'absolute', bottom: 8, right: 8, width: 18, height: 18, borderBottomWidth: 2.5, borderRightWidth: 2.5, borderColor: '#00FFCC', zIndex: 15 }} />
+
+                      {/* Animated Sci-Fi Laser Sweep Line */}
+                      <Animated.View
+                        pointerEvents="none"
+                        style={{
+                          position: 'absolute',
+                          left: 0,
+                          right: 0,
+                          height: 3,
+                          backgroundColor: '#00FFCC',
+                          shadowColor: '#00FFCC',
+                          shadowOffset: { width: 0, height: 0 },
+                          shadowOpacity: 0.9,
+                          shadowRadius: 10,
+                          elevation: 8,
+                          zIndex: 20,
+                          opacity: isAiScanning ? 1 : 0,
+                          transform: [{
+                            translateY: laserAnim.interpolate({
+                              inputRange: [0, 1],
+                              outputRange: [0, 195],
+                            })
+                          }]
+                        }}
+                      />
+
+                      {isAiScanning && (
+                        <View style={{
+                          position: 'absolute', top: 10, alignSelf: 'center',
+                          backgroundColor: 'rgba(15, 23, 42, 0.88)',
+                          paddingHorizontal: 12, paddingVertical: 4, borderRadius: 16,
+                          borderWidth: 1, borderColor: '#00FFCC',
+                          flexDirection: 'row', alignItems: 'center', gap: 6, zIndex: 30
+                        }}>
+                          <ActivityIndicator size="small" color="#00FFCC" />
+                          <BaseText style={{ color: '#00FFCC', fontSize: 11, fontWeight: '800' }}>
+                            AI SCANNING TH79 LOGO...
+                          </BaseText>
+                        </View>
+                      )}
+
+                      <TouchableOpacity
+                        style={styles.retakeBtn}
+                        disabled={isAiScanning}
+                        onPress={handleTakePicture}
+                      >
+                        <Ionicons name="camera-reverse" size={18} color="#ffffff" />
+                        <BaseText style={styles.retakeBtnText}>Chụp lại ảnh khác</BaseText>
+                      </TouchableOpacity>
+                    </View>
+
+                    {/* AI Result Notification Banner */}
+                    {isAiScanning ? (
+                      <View style={{ backgroundColor: '#0F172A', borderWidth: 1, borderColor: '#38BDF8', borderRadius: 8, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                        <ActivityIndicator size="small" color="#38BDF8" />
+                        <BaseText style={{ color: '#38BDF8', fontSize: 12, fontWeight: '700', flex: 1 }}>
+                          AI YOLO: Đang quét phân tích logo đồng phục...
+                        </BaseText>
+                      </View>
+                    ) : aiResult ? (
+                      aiResult.hasUniform ? (
+                        <View style={{ backgroundColor: '#064E3B', borderWidth: 1, borderColor: '#34D399', borderRadius: 8, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Ionicons name="checkmark-circle" size={18} color="#34D399" />
+                          <BaseText style={{ color: '#ECFDF5', fontSize: 12, fontWeight: '700', flex: 1 }}>
+                            🟢 AI YOLO: ĐÃ XÁC THỰC ĐỒNG PHỤC ({aiResult.confidence}%)
+                          </BaseText>
+                        </View>
+                      ) : (
+                        <View style={{ backgroundColor: '#7C2D12', borderWidth: 1, borderColor: '#FB923C', borderRadius: 8, padding: 10, flexDirection: 'row', alignItems: 'center', gap: 8 }}>
+                          <Ionicons name="warning" size={18} color="#FDBA74" />
+                          <BaseText style={{ color: '#FFF7ED', fontSize: 12, fontWeight: '700', flex: 1 }}>
+                            ⚠️ AI YOLO: Chưa nhận diện được logo. Quản lý sẽ duyệt thủ công cho bạn!
+                          </BaseText>
+                        </View>
+                      )
+                    ) : null}
                   </View>
                 ) : (
                   <TouchableOpacity
@@ -795,12 +1012,17 @@ export default function ReportsScreen() {
               </TouchableOpacity>
 
               <TouchableOpacity
-                style={[styles.submitBtn, { backgroundColor: colors.primary }]}
+                style={[styles.submitBtn, { backgroundColor: colors.primary }, (submitting || isAiScanning) && { opacity: 0.6 }]}
                 onPress={handleSubmitCheckIn}
-                disabled={submitting}
+                disabled={submitting || isAiScanning}
               >
                 {submitting ? (
                   <ActivityIndicator size="small" color="#ffffff" />
+                ) : isAiScanning ? (
+                  <>
+                    <ActivityIndicator size="small" color="#ffffff" />
+                    <BaseText style={styles.submitBtnText}>⏳ ĐANG QUÉT AI...</BaseText>
+                  </>
                 ) : (
                   <>
                     <Ionicons name="checkmark-circle" size={18} color="#ffffff" />
@@ -1433,13 +1655,14 @@ const styles = StyleSheet.create({
     position: 'absolute',
     bottom: 8,
     right: 8,
-    backgroundColor: 'rgba(15, 23, 42, 0.8)',
+    backgroundColor: 'rgba(15, 23, 42, 0.85)',
     flexDirection: 'row',
     alignItems: 'center',
     gap: 4,
     paddingHorizontal: 10,
     paddingVertical: 6,
     borderRadius: 8,
+    zIndex: 35,
   },
   retakeBtnText: {
     color: '#ffffff',

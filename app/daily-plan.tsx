@@ -173,6 +173,7 @@ export default function DailyPlanScreen() {
   const [eodSuggestions, setEodSuggestions] = useState('');
   const [eodImages, setEodImages] = useState<string[]>([]);
   const [isCapturingCheckout, setIsCapturingCheckout] = useState(false);
+  const [isCheckoutAiScanning, setIsCheckoutAiScanning] = useState(false);
   const eodShutterAnim = useRef(new Animated.Value(0)).current;
   const eodImageScaleAnim = useRef(new Animated.Value(1)).current;
   const eodLaserAnim = useRef(new Animated.Value(0)).current;
@@ -256,7 +257,6 @@ export default function DailyPlanScreen() {
   // ─── Form 4: EOD Check-out / Timekeeping states ───
   const [showEodCheckout, setShowEodCheckout] = useState(false);
   const [checkoutImage, setCheckoutImage] = useState<string | null>(null);
-  const [isCheckoutAiScanning, setIsCheckoutAiScanning] = useState(false);
   const [checkoutAiResult, setCheckoutAiResult] = useState<any>(null);
   const [checkoutGpsText, setCheckoutGpsText] = useState('Đang xác định vị trí...');
   const [checkoutGpsCoords, setCheckoutGpsCoords] = useState('');
