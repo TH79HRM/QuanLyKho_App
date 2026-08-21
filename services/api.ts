@@ -10,7 +10,11 @@ const SECRET_KEY = 'SecretXinXo123';
 
 // Helper to ensure base URL ends with '/api' for backend compatibility
 const getBaseURL = (url: string) => {
-  const targetUrl = (url && url.trim() !== '') ? url.trim() : 'https://serverqlkhohcm.daututh79.com/api';
+  let targetUrl = (url && url.trim() !== '') ? url.trim() : 'https://serverqlkhohcm.daututh79.com/api';
+  // Failsafe: If running standalone build (!__DEV__) and URL is localhost, fallback to official production server
+  if (!__DEV__ && (targetUrl.includes('localhost') || targetUrl.includes('127.0.0.1'))) {
+    targetUrl = 'https://serverqlkhohcm.daututh79.com/api';
+  }
   const cleanedUrl = targetUrl.replace(/\/+$/, '');
   return cleanedUrl.endsWith('/api') ? cleanedUrl : `${cleanedUrl}/api`;
 };

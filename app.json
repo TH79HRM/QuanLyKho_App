@@ -3,7 +3,7 @@
     "name": "DMS-WMS T&H 79",
     "slug": "appcuatoi",
     "scheme": "appcuatoi",
-    "version": "1.0.11",
+    "version": "1.0.13",
     "orientation": "portrait",
     "icon": "./assets/icons/logomoi1.png",
     "userInterfaceStyle": "light",
@@ -25,10 +25,7 @@
       },
       "permissions": [
         "ACCESS_FINE_LOCATION",
-        "ACCESS_COARSE_LOCATION",
-        "ACCESS_BACKGROUND_LOCATION",
-        "FOREGROUND_SERVICE",
-        "FOREGROUND_SERVICE_LOCATION"
+        "ACCESS_COARSE_LOCATION"
       ],
       "adaptiveIcon": {
         "foregroundImage": "./assets/icons/logomoi1.png",
@@ -44,9 +41,7 @@
       [
         "expo-location",
         {
-          "locationAlwaysAndWhenInUsePermission": "Ứng dụng cần quyền truy cập vị trí để chấm công và giám sát GPS ca làm việc.",
-          "isAndroidBackgroundLocationEnabled": true,
-          "isIosBackgroundLocationEnabled": true
+          "locationWhenInUsePermission": "Ứng dụng cần quyền truy cập vị trí để chấm công và xác định vị trí check-in."
         }
       ],
       [
